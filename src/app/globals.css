@@ -1,0 +1,198 @@
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 150 20% 98%;
+    --foreground: 156 61% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 156 61% 8%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 156 61% 8%;
+    --primary: 154 75% 21%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 152 28% 94%;
+    --secondary-foreground: 156 61% 10%;
+    --muted: 210 25% 95%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 152 45% 92%;
+    --accent-foreground: 154 75% 18%;
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 214 24% 88%;
+    --input: 214 24% 88%;
+    --ring: 158 64% 40%;
+    --radius: 1rem;
+  }
+
+  * {
+    @apply border-border;
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    overflow-x: clip;
+  }
+}
+
+/* Architectural Blueprint Grid Backdrop */
+.bg-architectural-grid {
+  background-size: 48px 48px;
+  background-image:
+    linear-gradient(to right, rgba(13, 92, 58, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(13, 92, 58, 0.055) 1px, transparent 1px);
+}
+
+.bg-architectural-grid-dark {
+  background-size: 48px 48px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+}
+
+/* Native CSS Scroll-Driven Progress Indicator (with declaration order & reduced-motion guard) */
+@media (prefers-reduced-motion: no-preference) {
+  @supports ((animation-timeline: scroll())) {
+    @keyframes sec-grow-progress {
+      from {
+        transform: scaleX(0);
+      }
+      to {
+        transform: scaleX(1);
+      }
+    }
+
+    #sec-scroll-progress {
+      transform-origin: 0 50%;
+      animation: sec-grow-progress auto linear;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+/* Native Modal Dialog Scroll Containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(4, 16, 11, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+/* Marquee Animation Opt-in for Reduced Motion */
+@keyframes sec-ticker {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.sec-marquee-track {
+  display: flex;
+  width: max-content;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sec-marquee-track[data-paused="false"] {
+    animation: sec-ticker 34s linear infinite;
+  }
+  .sec-marquee-track[data-paused="false"]:hover {
+    animation-play-state: paused;
+  }
+}
+
+/* Subgrid-aligned Four Pillars Card Layout (with same-cascade explicit track fallback) */
+.sec-pillars-subgrid-card {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  overflow: clip;
+}
+
+.sec-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-clamp: 2;
+  overflow: clip;
+}
+
+.sec-heading-balance {
+  text-wrap: balance;
+}
+
+.sec-prose-pretty {
+  text-wrap: pretty;
+}
+
+/* Modern Slim Scrollbars (Standard scrollbar-color + scrollbar-width with Contrast & WebKit Fallbacks) */
+html,
+.sec-light-scroll {
+  --scrollbar-thumb: #647b71;
+  --scrollbar-track: #eef2f0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.sec-dark-scroll {
+  --scrollbar-thumb: #268560;
+  --scrollbar-track: #04100b;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@media (prefers-contrast: more) {
+  html,
+  .sec-light-scroll {
+    --scrollbar-thumb: #000000;
+    --scrollbar-track: #ffffff;
+  }
+
+  .sec-dark-scroll {
+    --scrollbar-thumb: #ffffff;
+    --scrollbar-track: #000000;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  html,
+  .sec-light-scroll,
+  .sec-dark-scroll {
+    scrollbar-width: auto;
+  }
+
+  html::-webkit-scrollbar,
+  .sec-light-scroll::-webkit-scrollbar,
+  .sec-dark-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  html::-webkit-scrollbar-thumb,
+  .sec-light-scroll::-webkit-scrollbar-thumb,
+  .sec-dark-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  html::-webkit-scrollbar-track,
+  .sec-light-scroll::-webkit-scrollbar-track,
+  .sec-dark-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
