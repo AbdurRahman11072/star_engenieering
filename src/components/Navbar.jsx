@@ -46,7 +46,6 @@ export default function Navbar({ siteSettings }) {
   const s = siteSettings || {};
   const nav = s.navbar || {};
   const title = s.siteTitle || 'Star Engineering Corporation';
-  const brandSubline = s.brandTagline || 'Civil • HVAC • Cleanroom • Glazing';
   const logoUrl = s.logoUrl || '/uploads/2026/05/logo-tr.png';
   const ctaText = nav.ctaText || 'Request a Quote';
   const ctaUrl = nav.ctaUrl || '/contact-us';
@@ -91,17 +90,14 @@ export default function Navbar({ siteSettings }) {
         <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-3 px-5 sm:px-8">
           {/* Brand Logo & Title */}
           <Link href="/" className="group flex shrink-0 items-center gap-3 no-underline">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm transition-transform duration-300 group-hover:scale-105">
-              <img src={logoUrl} alt={title} className="h-full w-full object-contain" />
-            </div>
-            <div className="flex flex-col">
-              <span className="whitespace-nowrap font-sans text-[0.98rem] font-extrabold tracking-tight text-[#082117] transition-colors group-hover:text-[#0d5c3a] xl:text-[1.05rem]">
-                {title}
-              </span>
-              <span className="hidden whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-700 xl:block">
-                {brandSubline}
-              </span>
-            </div>
+            <img
+              src={logoUrl}
+              alt={title}
+              className="size-9 shrink-0 object-contain transition-transform duration-300 group-hover:scale-105"
+            />
+            <span className="whitespace-nowrap font-sans text-[0.98rem] font-extrabold tracking-tight text-[#082117] transition-colors group-hover:text-[#0d5c3a] xl:text-[1.05rem]">
+              {title}
+            </span>
           </Link>
 
           {/* Desktop Navigation Pill Bar */}
