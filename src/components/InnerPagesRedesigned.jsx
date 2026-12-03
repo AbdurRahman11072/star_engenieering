@@ -30,6 +30,7 @@ import {
   Search,
   ExternalLink,
   FileSpreadsheet,
+  Warehouse,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -1109,8 +1110,27 @@ export function ContactUsRedesigned({ page }) {
 
                 <div className="mt-6 space-y-4 border-t border-white/10 pt-5 text-sm">
                   <div className="flex items-start gap-3">
-                    <MapPin className="mt-0.5 size-4 shrink-0 text-emerald-400" />
-                    <span>B/9, South Banasree, Dhaka-1219, Bangladesh</span>
+                    <MapPin className="mt-0.5 size-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        Head Office
+                      </span>
+                      <span>
+                        {s1.office_address || 'B/9, South Banasree, Dhaka-1219, Bangladesh'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3">
+                    <Warehouse className="mt-0.5 size-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                        Warehouse &amp; Fabrication Yard
+                      </span>
+                      <span>
+                        {s1.warehouse_address ||
+                          'Plot 42, BSCIC Industrial Estate, Tongi, Gazipur-1710, Bangladesh'}
+                      </span>
+                    </div>
                   </div>
                   <div className="flex items-center gap-3">
                     <PhoneCall className="size-4 shrink-0 text-emerald-400" />

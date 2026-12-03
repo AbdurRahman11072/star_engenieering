@@ -148,7 +148,7 @@ export default function Navbar({ siteSettings }) {
                           transition={{ duration: 0.18, ease: 'easeOut' }}
                           className="absolute top-full left-1/2 z-50 w-[520px] -translate-x-1/2 pt-3"
                         >
-                          <div className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white/98 p-3 shadow-[0_28px_60px_-15px_rgba(8,33,23,0.2)] backdrop-blur-xl">
+                          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-3 shadow-[0_28px_60px_-15px_rgba(8,33,23,0.24)] ring-1 ring-slate-900/5">
                             <div className="grid grid-cols-2 gap-2">
                               {item.children.map((sub, sIdx) => {
                                 const IconComp = SERVICE_ICONS[sIdx % SERVICE_ICONS.length];
@@ -160,8 +160,8 @@ export default function Navbar({ siteSettings }) {
                                     className={cn(
                                       'group/sub flex items-start gap-3 rounded-2xl p-3 no-underline transition-all',
                                       subActive
-                                        ? 'bg-emerald-500/10 text-[#0d5c3a]'
-                                        : 'hover:bg-slate-50 text-slate-800'
+                                        ? 'bg-emerald-50 text-[#0d5c3a]'
+                                        : 'hover:bg-emerald-50/70 text-slate-800'
                                     )}
                                   >
                                     <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10 text-[#0d5c3a] transition-transform group-hover/sub:scale-105">
