@@ -65,6 +65,63 @@ async function createProjectItem(body) {
   return { item: newProj, items };
 }
 
+/** Updates a portfolio project by id and syncs the projects page settings. */
+async function updateProjectItem(id, body) {
+  const existing = await prisma.projectItem.findUnique({ where: { id } });
+  if (!existing) {
+    throw new AppError(404, 'Project not found');
+  }
+
+  const { title, desc, cat, badge, img, btnText, btnUrl } = body || {};
+  const nextTitle = title !== undefined ? String(title).trim() : existing.title;
+  if (!nextTitle) {
+    throw new AppError(400, 'Project title is required');
+  }
+
+  const catBadges = {
+    civil: 'Civil & Structural',
+    hvac: 'HVAC & Cleanrooms',
+    panels: 'Cold Chain & Panels',
+    glass: 'Aluminium & Glazing',
+  };
+  const nextCat =
+    cat !== undefined && ['civil', 'hvac', 'panels', 'glass'].includes(cat)
+      ? cat
+      : existing.cat;
+  const nextBadge =
+    badge !== undefined
+      ? String(badge).trim() || catBadges[nextCat] || existing.badge
+      : existing.badge;
+  const nextDesc = desc !== undefined ? String(desc).trim() : existing.desc;
+  const nextImg =
+    img !== undefined ? String(img).trim() || existing.img : existing.img;
+  const nextBtnText =
+    btnText !== undefined
+      ? String(btnText).trim() || 'Consult on Similar Scope →'
+      : existing.btnText;
+  const nextBtnUrl =
+    btnUrl !== undefined
+      ? String(btnUrl).trim() || 'https://wa.me/+8801406080220'
+      : existing.btnUrl;
+
+  const updatedProj = await prisma.projectItem.update({
+    where: { id },
+    data: {
+      cat: nextCat,
+      badge: nextBadge,
+      title: nextTitle,
+      desc: nextDesc,
+      img: nextImg,
+      btnText: nextBtnText,
+      btnUrl: nextBtnUrl,
+    },
+  });
+
+  const { items } = await getProjectItems();
+  await syncProjectPageItems(items);
+  return { item: updatedProj, items };
+}
+
 /** Deletes a portfolio project by id and syncs the projects page settings. */
 async function deleteProjectItem(id) {
   const existing = await prisma.projectItem.findUnique({ where: { id } });
@@ -77,6 +134,6 @@ async function deleteProjectItem(id) {
   return { items };
 }
 
-const ProjectService = { getProjectItems, createProjectItem, deleteProjectItem };
+const ProjectService = { getProjectItems, createProjectItem, updateProjectItem, deleteProjectItem };
 
 module.exports = { ProjectService };

@@ -137,6 +137,15 @@ export async function createProjectAction(projectPayload) {
   });
 }
 
+export async function updateProjectAction(id, projectPayload) {
+  return mutateWithAuth(`/projects/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: projectPayload,
+    tags: ['Projects', 'Pages', 'Page:projects'],
+    paths: ['/projects'],
+  });
+}
+
 export async function deleteProjectAction(id) {
   return mutateWithAuth(`/projects/${encodeURIComponent(id)}`, {
     method: 'DELETE',

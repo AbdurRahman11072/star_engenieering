@@ -43,6 +43,7 @@ import {
   AccordionContent,
 } from '@/components/ui/accordion';
 import { NativeModal } from '@/components/ui/native-modal';
+import { RichTextDisplay } from '@/components/ui/rich-text-editor';
 import { BentoGrid, BentoCard } from '@/components/ui/bento-grid';
 import { GsapSectionReveal, MagneticWrapper } from '@/components/ui/gsap-animations';
 import { CtaBannerWidget } from '@/components/HomeWidgets';
@@ -117,14 +118,14 @@ function InnerSpotlightHeader({
               {title}
             </motion.h1>
             {subtitle && (
-              <motion.p
+              <motion.div
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, delay: 0.1 }}
                 className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg"
               >
-                {subtitle}
-              </motion.p>
+                <RichTextDisplay html={subtitle} />
+              </motion.div>
             )}
 
             {(primaryBtn || secondaryBtn) && (
@@ -533,7 +534,10 @@ export function ServicesRedesigned({ page }) {
                     <h3 className="mt-4 font-serif text-2xl font-bold text-[#082117] sm:text-3xl">
                       {p.title}
                     </h3>
-                    <p className="mt-2.5 text-[0.95rem] leading-relaxed text-slate-600">{p.desc}</p>
+                    <RichTextDisplay
+                      html={p.desc}
+                      className="mt-2.5 text-[0.95rem] leading-relaxed text-slate-600"
+                    />
 
                     <div className="mt-6 flex flex-wrap items-center gap-3 pt-4 border-t border-dashed border-slate-200">
                       <Link
@@ -767,7 +771,10 @@ export function ProjectsRedesigned({ page }) {
                         <h3 className="font-serif text-2xl font-bold text-[#082117]">
                           {proj.title}
                         </h3>
-                        <p className="mt-2 text-sm leading-relaxed text-slate-600">{proj.desc}</p>
+                        <RichTextDisplay
+                          html={proj.desc}
+                          className="mt-2 text-sm leading-relaxed text-slate-600"
+                        />
                       </div>
                     </div>
                     <div className="px-6 pb-6 pt-3 border-t border-slate-100">
@@ -969,9 +976,10 @@ export function GalleryRedesigned({ page }) {
                     </div>
                     <div className="p-5">
                       <h3 className="font-serif text-xl font-bold text-[#082117]">{item.title}</h3>
-                      <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-600">
-                        {item.desc}
-                      </p>
+                      <RichTextDisplay
+                        html={item.desc}
+                        className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-slate-600"
+                      />
                     </div>
                   </Card>
                 </motion.div>
@@ -997,7 +1005,10 @@ export function GalleryRedesigned({ page }) {
                 className="max-h-[56vh] w-full object-contain"
               />
             </div>
-            <p className="mt-4 text-sm leading-relaxed text-slate-600">{activeItem.desc}</p>
+            <RichTextDisplay
+              html={activeItem.desc}
+              className="mt-4 text-sm leading-relaxed text-slate-600"
+            />
             <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
               <Button
                 type="button"

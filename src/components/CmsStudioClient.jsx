@@ -40,6 +40,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Input, Textarea } from '@/components/ui/input';
 import { NativeModal } from '@/components/ui/native-modal';
+import { RichTextEditor, stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { apiFetch } from '@/lib/api';
 import {
   savePageAction,
@@ -52,6 +53,7 @@ import {
   updateGalleryItemAction,
   deleteGalleryItemAction,
   createProjectAction,
+  updateProjectAction,
   deleteProjectAction,
   deleteResourceAction,
   updateInquiryStatusAction,
@@ -194,6 +196,11 @@ function CmsDashboardInner({
   const [editingServiceIsCore, setEditingServiceIsCore] = useState(false);
   const [showServiceForm, setShowServiceForm] = useState(false);
   const [serviceSearch, setServiceSearch] = useState('');
+
+  const [editingProjectId, setEditingProjectId] = useState(null);
+  const [showProjectForm, setShowProjectForm] = useState(false);
+  const [projectSearch, setProjectSearch] = useState('');
+  const [projectCategoryFilter, setProjectCategoryFilter] = useState('all');
 
   const [mediaModalField, setMediaModalField] = useState(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
@@ -393,27 +400,73 @@ function CmsDashboardInner({
     showToast('Applied selected image');
   };
 
-  const handleCreateProjectItem = async (e) => {
+  const resetProjectForm = () => {
+    setEditingProjectId(null);
+    setShowProjectForm(false);
+    setNewProject({
+      title: '',
+      cat: 'civil',
+      badge: 'Civil & Structural',
+      desc: '',
+      img: '',
+      btnText: 'Consult on Similar Scope →',
+      btnUrl: 'https://wa.me/+8801406080220',
+    });
+  };
+
+  const openAddProjectForm = () => {
+    setEditingProjectId(null);
+    setNewProject({
+      title: '',
+      cat: 'civil',
+      badge: 'Civil & Structural',
+      desc: '',
+      img: '',
+      btnText: 'Consult on Similar Scope →',
+      btnUrl: 'https://wa.me/+8801406080220',
+    });
+    setShowProjectForm(true);
+  };
+
+  const startEditProjectItem = (pItem) => {
+    setEditingProjectId(pItem.id);
+    setNewProject({
+      title: pItem.title || '',
+      cat: pItem.cat || 'civil',
+      badge: pItem.badge || 'Civil & Structural',
+      desc: pItem.desc || '',
+      img: pItem.img || '',
+      btnText: pItem.btnText || 'Consult on Similar Scope →',
+      btnUrl: pItem.btnUrl || 'https://wa.me/+8801406080220',
+    });
+    setShowProjectForm(true);
+    setTimeout(() => {
+      document.getElementById('cms-project-form-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
+  const handleSaveProjectItem = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await createProjectAction(newProject);
-      if (!res.success) throw new Error(res.message || 'Failed to add project');
+      const isEditing = Boolean(editingProjectId);
+      const res = isEditing
+        ? await updateProjectAction(editingProjectId, newProject)
+        : await createProjectAction(newProject);
+      if (!res.success) {
+        throw new Error(res.message || (isEditing ? 'Failed to update project' : 'Failed to add project'));
+      }
       setProjectItems(res.data?.items || []);
       if (selectedSlug === 'projects') {
         const prPage = await apiFetch('/pages/projects');
         if (prPage.data) setCurrentPage(prPage.data);
       }
-      setNewProject({
-        title: '',
-        cat: 'civil',
-        badge: 'Civil & Structural',
-        desc: '',
-        img: '',
-        btnText: 'Consult on Similar Scope →',
-        btnUrl: 'https://wa.me/+8801406080220',
-      });
-      showToast(`Added "${res.data.item.title}" to Portfolio!`);
+      resetProjectForm();
+      showToast(
+        isEditing
+          ? `Updated "${res.data?.item?.title || 'project'}" in Neon PostgreSQL!`
+          : `Added "${res.data?.item?.title || 'project'}" to Portfolio!`
+      );
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -421,12 +474,16 @@ function CmsDashboardInner({
     }
   };
 
-  const handleDeleteProjectItem = async (id) => {
+  const handleDeleteProjectItem = async (id, title) => {
+    if (typeof window !== 'undefined' && !window.confirm(`Delete project "${title || id}" from the portfolio database?`)) {
+      return;
+    }
     setSaving(true);
     try {
       const res = await deleteProjectAction(id);
       if (!res.success) throw new Error(res.message || 'Failed to delete project');
       setProjectItems(res.data?.items || []);
+      if (editingProjectId === id) resetProjectForm();
       if (selectedSlug === 'projects') {
         const prPage = await apiFetch('/pages/projects');
         if (prPage.data) setCurrentPage(prPage.data);
@@ -1808,13 +1865,12 @@ function CmsDashboardInner({
                       <label htmlFor="srv-desc" className="mb-1 block text-xs font-bold text-slate-800">
                         Service Overview Summary <span aria-hidden="true">*</span>
                       </label>
-                      <Textarea
+                      <RichTextEditor
                         id="srv-desc"
-                        name="desc"
                         required
-                        rows={5}
+                        minHeight={132}
                         value={newService.desc}
-                        onChange={(e) => setNewService((prev) => ({ ...prev, desc: e.target.value }))}
+                        onChange={(val) => setNewService((prev) => ({ ...prev, desc: val }))}
                         placeholder="Describe scope, engineering standards, and turnkey deliverables..."
                       />
                     </div>
@@ -2029,26 +2085,26 @@ function CmsDashboardInner({
                             </div>
                           </td>
 
-                          <td className="max-w-md">
+                          <td className="max-w-xs">
                             <div className="font-mono text-[11px] font-semibold text-emerald-700">
                               {srv.route}
                             </div>
-                            {srv.desc && (
+                            {stripHtmlToText(srv.desc) && (
                               <p className="mt-1 line-clamp-2 text-xs text-slate-600 m-0">
-                                {srv.desc}
+                                {stripHtmlToText(srv.desc)}
                               </p>
                             )}
                           </td>
 
-                          <td className="whitespace-nowrap">
-                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <td className="w-px whitespace-nowrap">
+                            <div className="flex flex-nowrap items-center justify-end gap-1.5">
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
                                 onClick={() => startEditService(srv)}
                                 disabled={saving}
-                                className="h-8 px-2.5 text-xs"
+                                className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
                               >
                                 <Pencil className="size-3.5 text-[#0d5c3a]" />
                                 <span>Edit</span>
@@ -2061,7 +2117,7 @@ function CmsDashboardInner({
                                   setSelectedSlug(srv.slug);
                                   setActiveTab('pages');
                                 }}
-                                className="h-8 px-2.5 text-xs"
+                                className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
                                 title="Edit all 6 sections of this service detail page"
                               >
                                 <Sliders className="size-3.5 text-slate-600" />
@@ -2070,10 +2126,10 @@ function CmsDashboardInner({
                               <Link
                                 href={srv.route}
                                 target="_blank"
-                                className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#082117] px-2.5 text-xs font-bold text-white no-underline hover:bg-[#0d5c3a]"
+                                className="inline-flex h-8 shrink-0 items-center justify-center rounded-xl bg-[#082117] px-2.5 text-xs font-bold text-white no-underline hover:bg-[#0d5c3a]"
                                 title="Open live service page"
                               >
-                                <ExternalLink className="size-3" />
+                                <ExternalLink className="size-3.5" />
                               </Link>
                               {!srv.isCore && (
                                 <Button
@@ -2082,7 +2138,7 @@ function CmsDashboardInner({
                                   size="sm"
                                   onClick={() => handleDeleteService(srv.slug, srv.title)}
                                   disabled={saving}
-                                  className="h-8 px-2.5 text-xs"
+                                  className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
                                   title="Delete custom service"
                                 >
                                   <Trash2 className="size-3.5" />
@@ -2290,12 +2346,11 @@ function CmsDashboardInner({
                       <label htmlFor="gal-desc" className="mb-1 block text-xs font-bold text-slate-800">
                         Caption / Site Scope Description
                       </label>
-                      <Textarea
+                      <RichTextEditor
                         id="gal-desc"
-                        name="desc"
-                        rows={3}
+                        minHeight={116}
                         value={newGallery.desc}
-                        onChange={(e) => setNewGallery((prev) => ({ ...prev, desc: e.target.value }))}
+                        onChange={(val) => setNewGallery((prev) => ({ ...prev, desc: val }))}
                         placeholder="Describe engineering details, location, or materials..."
                       />
                     </div>
@@ -2438,21 +2493,23 @@ function CmsDashboardInner({
                             </div>
                           </td>
 
-                          <td className="max-w-md">
+                          <td className="max-w-xs">
                             <p className="line-clamp-2 text-xs text-slate-600 m-0">
-                              {gItem.desc || <span className="italic text-slate-400">No caption</span>}
+                              {stripHtmlToText(gItem.desc) || (
+                                <span className="italic text-slate-400">No caption</span>
+                              )}
                             </p>
                           </td>
 
-                          <td className="whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-2">
+                          <td className="w-px whitespace-nowrap">
+                            <div className="flex flex-nowrap items-center justify-end gap-1.5">
                               <Button
                                 type="button"
                                 variant="outline"
                                 size="sm"
                                 onClick={() => startEditGalleryItem(gItem)}
                                 disabled={saving}
-                                className="h-8 px-2.5 text-xs"
+                                className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
                               >
                                 <Pencil className="size-3.5 text-[#0d5c3a]" />
                                 <span>Edit</span>
@@ -2463,7 +2520,7 @@ function CmsDashboardInner({
                                 size="sm"
                                 onClick={() => handleDeleteGalleryItem(gItem.id, gItem.title)}
                                 disabled={saving}
-                                className="h-8 px-2.5 text-xs"
+                                className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
                               >
                                 <Trash2 className="size-3.5" />
                                 <span>Delete</span>
@@ -2481,53 +2538,101 @@ function CmsDashboardInner({
         );
       })()}
 
-      {/* TAB: PROJECTS MANAGER (ADD & REMOVE PORTFOLIO PROJECTS) */}
-      {activeTab === 'projects' && (
-        <div className="mx-auto w-full max-w-6xl p-6 sm:p-10">
-          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-            {/* Left: Add New Portfolio Project Form */}
-            <Card className="p-6 sm:p-8 lg:col-span-5">
-              <div className="mb-5 border-b border-slate-100 pb-4">
+      {/* TAB: PROJECTS MANAGER (TABLE + ADD / EDIT / DELETE PORTFOLIO PROJECTS) */}
+      {activeTab === 'projects' && (() => {
+        const filteredProjects = projectItems.filter((pItem) => {
+          const matchesCat =
+            projectCategoryFilter === 'all' || pItem.cat === projectCategoryFilter;
+          const q = projectSearch.trim().toLowerCase();
+          const matchesSearch =
+            !q ||
+            (pItem.title || '').toLowerCase().includes(q) ||
+            (pItem.badge || '').toLowerCase().includes(q) ||
+            (pItem.desc || '').toLowerCase().includes(q) ||
+            (pItem.cat || '').toLowerCase().includes(q);
+          return matchesCat && matchesSearch;
+        });
+
+        return (
+          <div className="mx-auto w-full max-w-7xl space-y-6 p-6 sm:p-10">
+            {/* Top Bar */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
                 <Badge variant="emerald" className="mb-2">
-                  Live /projects Portfolio Sync
+                  Neon PostgreSQL • Live /projects Portfolio Sync
                 </Badge>
-                <h2
-                  id="cms-add-project-title"
-                  className="font-serif text-3xl font-bold text-[#082117]"
-                >
-                  Add Portfolio Project
+                <h2 className="font-serif text-3xl font-bold text-[#082117]">
+                  Projects Portfolio ({projectItems.length})
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  Publish a new completed or ongoing engineering project directly onto{' '}
-                  <code>/projects</code>.
+                  Add, edit, update, or remove completed and ongoing engineering projects directly in Neon PostgreSQL.
+                  Changes appear immediately on <code>/projects</code>. (To edit the 3 Featured Projects on Home, open Home &rarr; Section 4 in Pages.)
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/projects"
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-[#0d5c3a] no-underline hover:bg-emerald-50"
+                >
+                  <span>View /projects</span>
+                  <ExternalLink className="size-3.5" />
+                </Link>
+                <Button
+                  type="button"
+                  variant="emerald"
+                  onClick={() => (showProjectForm && !editingProjectId ? resetProjectForm() : openAddProjectForm())}
+                >
+                  <PlusCircle className="size-4" />
+                  <span>{showProjectForm && !editingProjectId ? 'Close Form' : 'Add Portfolio Project'}</span>
+                </Button>
+              </div>
+            </div>
 
-              <form
-                method="POST"
-                action={`${API_V1}/projects`}
-                aria-labelledby="cms-add-project-title"
-                onSubmit={handleCreateProjectItem}
-                className="space-y-4"
-              >
-                <div>
-                  <label htmlFor="prj-img" className="mb-1 block text-xs font-bold text-slate-800">
-                    Project Photo <span aria-hidden="true">*</span>
-                  </label>
-                  {newProject.img ? (
-                    <div className="mb-2.5 h-36 overflow-hidden rounded-2xl bg-[#082117]">
-                      <img
-                        src={newProject.img}
-                        alt="New project preview"
-                        className="block h-full w-full object-cover"
-                      />
-                    </div>
-                  ) : (
-                    <div className="mb-2.5 flex h-24 items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-xs font-medium text-slate-400">
-                      No project photo selected yet
-                    </div>
-                  )}
-                  <div className="flex flex-col gap-2">
+            {/* Add / Edit Project Form Panel */}
+            {showProjectForm && (
+              <Card id="cms-project-form-card" className="border-emerald-200 bg-white p-6 sm:p-8 shadow-md">
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <Badge variant={editingProjectId ? 'secondary' : 'emerald'} className="mb-2">
+                      {editingProjectId ? 'Editing Existing Portfolio Record' : 'Live /projects Portfolio Sync'}
+                    </Badge>
+                    <h3
+                      id="cms-add-project-title"
+                      className="font-serif text-2xl font-bold text-[#082117]"
+                    >
+                      {editingProjectId ? `Edit Project: ${newProject.title || editingProjectId}` : 'Add Portfolio Project'}
+                    </h3>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={resetProjectForm}>
+                    <X className="size-3.5" />
+                    <span>Cancel</span>
+                  </Button>
+                </div>
+
+                <form
+                  aria-labelledby="cms-add-project-title"
+                  onSubmit={handleSaveProjectItem}
+                  className="grid grid-cols-1 gap-6 lg:grid-cols-12"
+                >
+                  {/* Left: Project Photo */}
+                  <div className="space-y-3 lg:col-span-5">
+                    <label htmlFor="prj-img" className="block text-xs font-bold text-slate-800">
+                      Project Photo <span aria-hidden="true">*</span>
+                    </label>
+                    {newProject.img ? (
+                      <div className="h-48 overflow-hidden rounded-2xl border border-slate-200 bg-[#082117]">
+                        <img
+                          src={newProject.img}
+                          alt="Project preview"
+                          className="block h-full w-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex h-36 items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-xs font-medium text-slate-400">
+                        No project photo selected yet
+                      </div>
+                    )}
                     <Button
                       type="button"
                       variant="default"
@@ -2546,206 +2651,312 @@ function CmsDashboardInner({
                       spellCheck={false}
                       value={newProject.img}
                       onChange={(e) => setNewProject((prev) => ({ ...prev, img: e.target.value }))}
-                      placeholder="/uploads/... or paste image URL"
+                      placeholder="/uploads/... or Cloudinary URL"
                       className="h-9 text-xs"
                     />
                   </div>
-                </div>
 
-                <div>
-                  <label htmlFor="prj-title" className="mb-1 block text-xs font-bold text-slate-800">
-                    Project Title <span aria-hidden="true">*</span>
-                  </label>
-                  <Input
-                    id="prj-title"
-                    name="title"
-                    required
-                    value={newProject.title}
-                    onChange={(e) => setNewProject((prev) => ({ ...prev, title: e.target.value }))}
-                    placeholder="e.g. Gazipur Pharma Cleanroom Complex"
-                  />
-                </div>
-
-                <fieldset className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
-                  <legend className="px-1.5 text-xs font-bold text-slate-800">
-                    Discipline Filter Category <span aria-hidden="true">*</span>
-                  </legend>
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    {GALLERY_CATEGORY_OPTIONS.map((opt) => (
-                      <div
-                        key={opt.id}
-                        className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
-                      >
-                        <input
-                          type="radio"
-                          id={`prj-cat-${opt.id}`}
-                          name="project_cat"
-                          value={opt.id}
-                          checked={newProject.cat === opt.id}
-                          onChange={() =>
-                            setNewProject((prev) => ({
-                              ...prev,
-                              cat: opt.id,
-                              badge: opt.label,
-                            }))
-                          }
-                          className="size-4 accent-[#0d5c3a] cursor-pointer"
-                        />
-                        <label
-                          htmlFor={`prj-cat-${opt.id}`}
-                          className="text-xs font-semibold text-slate-800 cursor-pointer"
-                        >
-                          {opt.label}
+                  {/* Right: Project Details */}
+                  <div className="space-y-4 lg:col-span-7">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="prj-title" className="mb-1 block text-xs font-bold text-slate-800">
+                          Project Title <span aria-hidden="true">*</span>
                         </label>
-                      </div>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <div>
-                  <label htmlFor="prj-badge" className="mb-1 block text-xs font-bold text-slate-800">
-                    Badge Label
-                  </label>
-                  <Input
-                    id="prj-badge"
-                    name="badge"
-                    value={newProject.badge}
-                    onChange={(e) => setNewProject((prev) => ({ ...prev, badge: e.target.value }))}
-                    placeholder="Civil & Structural"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="prj-desc" className="mb-1 block text-xs font-bold text-slate-800">
-                    Project Scope Summary
-                  </label>
-                  <Textarea
-                    id="prj-desc"
-                    name="desc"
-                    rows={3}
-                    value={newProject.desc}
-                    onChange={(e) => setNewProject((prev) => ({ ...prev, desc: e.target.value }))}
-                    placeholder="Describe engineering deliverables, location, and technical highlights..."
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="prj-btntxt" className="mb-1 block text-xs font-bold text-slate-800">
-                      Action Link Text
-                    </label>
-                    <Input
-                      id="prj-btntxt"
-                      name="btnText"
-                      value={newProject.btnText}
-                      onChange={(e) =>
-                        setNewProject((prev) => ({ ...prev, btnText: e.target.value }))
-                      }
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="prj-btnurl" className="mb-1 block text-xs font-bold text-slate-800">
-                      Action Link URL
-                    </label>
-                    <Input
-                      id="prj-btnurl"
-                      name="btnUrl"
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      value={newProject.btnUrl}
-                      onChange={(e) =>
-                        setNewProject((prev) => ({ ...prev, btnUrl: e.target.value }))
-                      }
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="emerald"
-                  size="lg"
-                  disabled={saving}
-                  className="w-full"
-                >
-                  <PlusCircle className="size-4" />
-                  <span>{saving ? 'Adding Project...' : 'Publish Project to Portfolio'}</span>
-                </Button>
-              </form>
-            </Card>
-
-            {/* Right: Published Portfolio Projects Grid */}
-            <Card className="p-6 sm:p-8 lg:col-span-7">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <h3 className="font-serif text-2xl font-bold text-[#082117]">
-                    Published Portfolio Projects ({projectItems.length})
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Manage all project cards rendered on <code>/projects</code>. (To edit the 3 Featured Projects on the Home page, open Home &rarr; Section 4 in the Pages tab.)
-                  </p>
-                </div>
-                <Link
-                  href="/projects"
-                  target="_blank"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-[#0d5c3a] no-underline hover:bg-emerald-50"
-                >
-                  <span>View /projects</span>
-                  <ExternalLink className="size-3" />
-                </Link>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {projectItems.map((pItem) => (
-                  <div
-                    key={pItem.id}
-                    className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/70"
-                  >
-                    <div>
-                      <div className="relative h-36 bg-[#082117]">
-                        <img
-                          src={pItem.img}
-                          alt={pItem.title}
-                          className="block h-full w-full object-cover"
+                        <Input
+                          id="prj-title"
+                          name="title"
+                          required
+                          value={newProject.title}
+                          onChange={(e) => setNewProject((prev) => ({ ...prev, title: e.target.value }))}
+                          placeholder="e.g. Gazipur Pharma Cleanroom Complex"
                         />
-                        <span className="absolute top-2.5 left-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 backdrop-blur-md">
-                          {pItem.badge}
-                        </span>
                       </div>
-                      <div className="p-3.5">
-                        <div className="font-serif text-base font-bold text-[#082117]">
-                          {pItem.title}
-                        </div>
-                        {pItem.desc && (
-                          <p className="mt-1 line-clamp-2 text-xs text-slate-600 m-0">{pItem.desc}</p>
-                        )}
+
+                      <div>
+                        <label htmlFor="prj-badge" className="mb-1 block text-xs font-bold text-slate-800">
+                          Badge Label
+                        </label>
+                        <Input
+                          id="prj-badge"
+                          name="badge"
+                          value={newProject.badge}
+                          onChange={(e) => setNewProject((prev) => ({ ...prev, badge: e.target.value }))}
+                          placeholder="Civil & Structural"
+                        />
                       </div>
                     </div>
-                    <div className="flex items-center justify-between border-t border-slate-200/80 bg-white px-3.5 py-2.5">
-                      <span className="font-mono text-[10px] uppercase text-slate-400">
-                        Filter: {pItem.cat}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => handleDeleteProjectItem(pItem.id)}
-                        disabled={saving}
-                        className="h-7 px-2.5 text-[11px]"
-                      >
-                        <Trash2 className="size-3" />
-                        <span>Remove</span>
+
+                    <fieldset className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <legend className="px-1.5 text-xs font-bold text-slate-800">
+                        Discipline Filter Category <span aria-hidden="true">*</span>
+                      </legend>
+                      <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-4">
+                        {GALLERY_CATEGORY_OPTIONS.map((opt) => (
+                          <div
+                            key={opt.id}
+                            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
+                          >
+                            <input
+                              type="radio"
+                              id={`prj-cat-${opt.id}`}
+                              name="project_cat"
+                              value={opt.id}
+                              checked={newProject.cat === opt.id}
+                              onChange={() =>
+                                setNewProject((prev) => ({
+                                  ...prev,
+                                  cat: opt.id,
+                                  badge: prev.badge && editingProjectId ? prev.badge : opt.label,
+                                }))
+                              }
+                              className="size-4 accent-[#0d5c3a] cursor-pointer"
+                            />
+                            <label
+                              htmlFor={`prj-cat-${opt.id}`}
+                              className="text-xs font-semibold text-slate-800 cursor-pointer"
+                            >
+                              {opt.label}
+                            </label>
+                          </div>
+                        ))}
+                      </div>
+                    </fieldset>
+
+                    <div>
+                      <label htmlFor="prj-desc" className="mb-1 block text-xs font-bold text-slate-800">
+                        Project Scope Summary
+                      </label>
+                      <RichTextEditor
+                        id="prj-desc"
+                        minHeight={116}
+                        value={newProject.desc}
+                        onChange={(val) => setNewProject((prev) => ({ ...prev, desc: val }))}
+                        placeholder="Describe engineering deliverables, location, and technical highlights..."
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="prj-btntxt" className="mb-1 block text-xs font-bold text-slate-800">
+                          Action Link Text
+                        </label>
+                        <Input
+                          id="prj-btntxt"
+                          name="btnText"
+                          value={newProject.btnText}
+                          onChange={(e) =>
+                            setNewProject((prev) => ({ ...prev, btnText: e.target.value }))
+                          }
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="prj-btnurl" className="mb-1 block text-xs font-bold text-slate-800">
+                          Action Link URL
+                        </label>
+                        <Input
+                          id="prj-btnurl"
+                          name="btnUrl"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          value={newProject.btnUrl}
+                          onChange={(e) =>
+                            setNewProject((prev) => ({ ...prev, btnUrl: e.target.value }))
+                          }
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                      <Button type="button" variant="outline" onClick={resetProjectForm}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" variant="emerald" disabled={saving}>
+                        {editingProjectId ? <Save className="size-4" /> : <PlusCircle className="size-4" />}
+                        <span>
+                          {saving
+                            ? editingProjectId
+                              ? 'Updating Project...'
+                              : 'Adding Project...'
+                            : editingProjectId
+                              ? 'Save Project Changes'
+                              : 'Publish Project to Portfolio'}
+                        </span>
                       </Button>
                     </div>
                   </div>
-                ))}
+                </form>
+              </Card>
+            )}
+
+            {/* Projects Data Table */}
+            <Card className="p-5 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setProjectCategoryFilter('all')}
+                    className={cn(
+                      'rounded-full px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer',
+                      projectCategoryFilter === 'all'
+                        ? 'bg-[#082117] text-white'
+                        : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    )}
+                  >
+                    All ({projectItems.length})
+                  </button>
+                  {GALLERY_CATEGORY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setProjectCategoryFilter(opt.id)}
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer',
+                        projectCategoryFilter === opt.id
+                          ? 'bg-[#0d5c3a] text-white'
+                          : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full max-w-xs">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    type="search"
+                    value={projectSearch}
+                    onChange={(e) => setProjectSearch(e.target.value)}
+                    placeholder="Search portfolio projects..."
+                    className="h-9 pl-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="cms-projects-table-caption"
+                className="cms-table-wrapper sec-light-scroll"
+              >
+                <table
+                  className="cms-responsive-table"
+                  style={{
+                    '--col-2': '"Category & Badge"',
+                    '--col-3': '"Scope & Action CTA"',
+                    '--col-4': '"Actions"',
+                  }}
+                >
+                  <caption id="cms-projects-table-caption">
+                    Published Star Engineering Portfolio Projects
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Project</th>
+                      <th scope="col">Category &amp; Badge</th>
+                      <th scope="col">Scope &amp; Action CTA</th>
+                      <th scope="col" className="text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredProjects.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-10 text-center text-sm text-slate-500">
+                          No portfolio projects found. Click &ldquo;Add Portfolio Project&rdquo; to publish one.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredProjects.map((pItem) => (
+                        <tr
+                          key={pItem.id}
+                          className={editingProjectId === pItem.id ? 'bg-emerald-50/50' : ''}
+                        >
+                          <th scope="row" className="min-w-[240px]">
+                            <div className="flex items-center gap-3">
+                              <div className="h-14 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-[#082117]">
+                                <img
+                                  src={pItem.img}
+                                  alt={pItem.title}
+                                  className="h-full w-full object-cover"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-serif text-sm font-bold text-[#082117]">
+                                  {pItem.title}
+                                </div>
+                                <div className="mt-0.5 truncate max-w-[220px] font-mono text-[10px] text-slate-400">
+                                  {pItem.img}
+                                </div>
+                              </div>
+                            </div>
+                          </th>
+
+                          <td className="whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-1">
+                              <Badge variant="emerald" className="text-[10px]">
+                                {pItem.badge}
+                              </Badge>
+                              <span className="font-mono text-[10px] uppercase text-slate-500">
+                                Filter: {pItem.cat}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="max-w-xs">
+                            {stripHtmlToText(pItem.desc) && (
+                              <p className="line-clamp-2 text-xs text-slate-600 m-0">
+                                {stripHtmlToText(pItem.desc)}
+                              </p>
+                            )}
+                            {pItem.btnText && (
+                              <div className="mt-1 truncate text-[11px] font-semibold text-emerald-700">
+                                {pItem.btnText}
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="w-px whitespace-nowrap">
+                            <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => startEditProjectItem(pItem)}
+                                disabled={saving}
+                                className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
+                              >
+                                <Pencil className="size-3.5 text-[#0d5c3a]" />
+                                <span>Edit</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => handleDeleteProjectItem(pItem.id, pItem.title)}
+                                disabled={saving}
+                                className="h-8 shrink-0 whitespace-nowrap px-2.5 text-xs"
+                              >
+                                <Trash2 className="size-3.5" />
+                                <span>Delete</span>
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </Card>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB: RESOURCES & CUSTOMER DOCUMENTS MANAGER */}
       {activeTab === 'resources' && (
