@@ -9,6 +9,10 @@ A single-monorepo, single-process fullstack platform combining **Express** (`/ap
   3. REST API (`/api/v1/*` via `server/app/routes/index.js`) guarded by Helmet, `express-rate-limit`, `cookie-parser`, and centralized `globalErrorHandler`
   4. Dynamic SEO (`/robots.txt`, `/sitemap.xml`)
   5. Next.js request handler (`app.all(/.*/)`) as the final catch-all
+- **Database & ORM (`prisma/schema.prisma`, `server/lib/prisma.js`)**:
+  - **Neon PostgreSQL** via Prisma v7 + `@prisma/adapter-pg` (`SiteConfig`, `CmsPage`, `CustomService`, `ProjectItem`, `GalleryItem`, `MediaAsset`, `ResourceDocument`, `Inquiry`)
+- **Cloud Storage (`server/app/utils/cloudinary.js`)**:
+  - **Cloudinary** for Media Library images and Resources Portal documents (`raw` delivery proxied via `/api/v1/resources/:id/view` & `/download`)
 - **Backend Modules (`server/app/modules/{feature}/`)**:
   - `auth`, `site`, `page`, `media`, `inquiry`, `gallery`, `service`, `project`, `resource`, `health`
   - Each module separates `{feature}.service.js`, `{feature}.controller.js` (`asyncHandler` + `sendResponse`), and `{feature}.routes.js` (`authMiddleware(['administrator'])`)
@@ -24,7 +28,10 @@ A single-monorepo, single-process fullstack platform combining **Express** (`/ap
 
 ```bash
 cp .env.example .env
+# Populate DATABASE_URL (Neon PostgreSQL) and CLOUDINARY_* credentials in .env
 npm install
+npm run push
+npm run seed
 npm run build
 npm start
 ```

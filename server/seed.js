@@ -1,472 +1,480 @@
+require('dotenv/config');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { prisma } = require('./lib/prisma');
+const { envConfig } = require('./app/config/envConfig');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const UPLOADS_DIR = path.join(__dirname, '..', 'public', 'uploads');
-const WP_EXPORT_DIR = process.env.WP_EXPORT_DIR || path.join(DATA_DIR, 'legacy-export');
-const WP_UPLOADS_DIR = process.env.WP_UPLOADS_DIR || UPLOADS_DIR;
-
-function normalizeUrl(str) {
-  if (typeof str !== 'string') return str;
-  let out = str;
-  // Normalize upload URLs
-  out = out.replace(/https?:\/\/localhost\/my-web\/wp-content\/uploads\//gi, '/uploads/');
-  // Normalize page links
-  const routeMap = [
-    [/https?:\/\/localhost\/my-web\/index\.php\/services\/civil-construction\/?/gi, '/services/civil-construction'],
-    [/https?:\/\/localhost\/my-web\/services\/civil-construction\/?/gi, '/services/civil-construction'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/services\/total-hvac-solution\/?/gi, '/services/total-hvac-solution'],
-    [/https?:\/\/localhost\/my-web\/services\/total-hvac-solution\/?/gi, '/services/total-hvac-solution'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/services\/sandwich-panel-installation\/?/gi, '/services/sandwich-panel-installation'],
-    [/https?:\/\/localhost\/my-web\/services\/sandwich-panel-installation\/?/gi, '/services/sandwich-panel-installation'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/services\/thai-aluminum-glass-works\/?/gi, '/services/thai-aluminum-glass-works'],
-    [/https?:\/\/localhost\/my-web\/services\/thai-aluminum-glass-works\/?/gi, '/services/thai-aluminum-glass-works'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/about-us\/?/gi, '/about-us'],
-    [/https?:\/\/localhost\/my-web\/about-us\/?/gi, '/about-us'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/projects\/?/gi, '/projects'],
-    [/https?:\/\/localhost\/my-web\/projects\/?/gi, '/projects'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/gallery\/?/gi, '/gallery'],
-    [/https?:\/\/localhost\/my-web\/gallery\/?/gi, '/gallery'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/services\/?/gi, '/services'],
-    [/https?:\/\/localhost\/my-web\/services\/?/gi, '/services'],
-    [/https?:\/\/localhost\/my-web\/index\.php\/contact-us\/?/gi, '/contact-us'],
-    [/https?:\/\/localhost\/my-web\/contact-us\/?/gi, '/contact-us'],
-    [/https?:\/\/localhost\/my-web\/?/gi, '/'],
-  ];
-  for (const [regex, replacement] of routeMap) {
-    out = out.replace(regex, replacement);
-  }
-  return out;
-}
-
-function normalizeObject(obj) {
-  if (typeof obj === 'string') return normalizeUrl(obj);
-  if (Array.isArray(obj)) return obj.map(normalizeObject);
-  if (obj && typeof obj === 'object') {
-    const res = {};
-    for (const [k, v] of Object.entries(obj)) {
-      res[k] = normalizeObject(v);
-    }
-    return res;
-  }
-  return obj;
-}
-
-function copyUploadsRecursive(srcDir, relPath = '', mediaCatalog = []) {
-  if (!fs.existsSync(srcDir)) return mediaCatalog;
-  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
-  for (const entry of entries) {
-    const rel = relPath ? `${relPath}/${entry.name}` : entry.name;
-    const fullSrc = path.join(srcDir, entry.name);
+function collectBundledImages(dir, baseDir) {
+  const results = [];
+  if (!fs.existsSync(dir)) return results;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (['elementor', 'essential-addons-elementor', 'forminator'].includes(entry.name)) continue;
-      copyUploadsRecursive(fullSrc, rel, mediaCatalog);
-    } else if (/\.(jpe?g|png|webp|svg|gif)$/i.test(entry.name)) {
-      const destUpload = path.join(UPLOADS_DIR, rel);
-      fs.mkdirSync(path.dirname(destUpload), { recursive: true });
-      if (path.resolve(fullSrc) !== path.resolve(destUpload)) {
-        fs.copyFileSync(fullSrc, destUpload);
-      }
-      const stat = fs.statSync(fullSrc);
-      mediaCatalog.push({
-        id: 'media_' + Buffer.from(rel).toString('hex').slice(0, 10),
+      if (entry.name === 'resources') continue;
+      results.push(...collectBundledImages(full, baseDir));
+    } else if (/\.(jpg|jpeg|png|webp|gif|svg)$/i.test(entry.name)) {
+      const rel = path.relative(baseDir, full).replace(/\\/g, '/');
+      const folder = path.dirname(rel) === '.' ? 'root' : path.dirname(rel);
+      const id = 'media_' + crypto.createHash('sha1').update(rel).digest('hex').slice(0, 12);
+      results.push({
+        id,
         name: entry.name,
         url: `/uploads/${rel}`,
-        size: stat.size,
-        folder: relPath || 'root',
-        uploadedAt: new Date().toISOString(),
+        size: fs.statSync(full).size,
+        folder,
       });
     }
   }
-  return mediaCatalog;
+  return results;
 }
 
-const HOME_WIDGET_SCHEMAS = {
-  sec_hero_widget: {
-    title: '1. Hero Section',
-    fields: [
-      { key: 'badge_text', label: 'Top Badge Text', type: 'text', group: 'Text & Headings' },
-      { key: 'heading_line1', label: 'Heading Line 1', type: 'text', group: 'Text & Headings' },
-      { key: 'heading_highlight', label: 'Heading Line 2 (Highlighted)', type: 'text', group: 'Text & Headings' },
-      { key: 'heading_color', label: 'Main Heading Color', type: 'color', group: 'Colors' },
-      { key: 'description', label: 'Hero Description', type: 'textarea', group: 'Text & Headings' },
-      { key: 'hero_image', label: 'Hero Showcase Image', type: 'image', group: 'Images' },
-      { key: 'primary_btn_text', label: 'Primary Button Text', type: 'text', group: 'Buttons & Colors' },
-      { key: 'primary_btn_url', label: 'Primary Button Link', type: 'url', group: 'Buttons & Colors' },
-      { key: 'primary_btn_bg', label: 'Primary Button Background Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'primary_btn_text_color', label: 'Primary Button Text Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'secondary_btn_text', label: 'Secondary Button Text', type: 'text', group: 'Buttons & Colors' },
-      { key: 'secondary_btn_url', label: 'Secondary Button Link', type: 'url', group: 'Buttons & Colors' },
-      { key: 'secondary_btn_bg', label: 'Secondary Button Background Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'secondary_btn_text_color', label: 'Secondary Button Text Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'rating_title', label: 'Floating Card Rating Title', type: 'text', group: 'Metrics & Badges' },
-      { key: 'rating_desc', label: 'Floating Card Text', type: 'textarea', group: 'Metrics & Badges' },
-      { key: 'metric1_val', label: 'Metric 1 Value', type: 'text', group: 'Metrics & Badges' },
-      { key: 'metric1_lbl', label: 'Metric 1 Label', type: 'text', group: 'Metrics & Badges' },
-      { key: 'metric2_val', label: 'Metric 2 Value', type: 'text', group: 'Metrics & Badges' },
-      { key: 'metric2_lbl', label: 'Metric 2 Label', type: 'text', group: 'Metrics & Badges' },
-      { key: 'metric3_val', label: 'Metric 3 Value', type: 'text', group: 'Metrics & Badges' },
-      { key: 'metric3_lbl', label: 'Metric 3 Label', type: 'text', group: 'Metrics & Badges' },
-    ],
-  },
-  sec_pillars_widget: {
-    title: '2. The Four Pillars Grid',
-    fields: [
-      { key: 'section_badge', label: 'Section Badge', type: 'text', group: 'Section Header' },
-      { key: 'section_title', label: 'Section Title', type: 'text', group: 'Section Header' },
-      { key: 'section_subtitle', label: 'Section Subtitle', type: 'textarea', group: 'Section Header' },
-      ...[1, 2, 3, 4].flatMap(i => [
-        { key: `p${i}_title`, label: `Pillar ${i} Title`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_desc`, label: `Pillar ${i} Description`, type: 'textarea', group: `Pillar Card ${i}` },
-        { key: `p${i}_image`, label: `Pillar ${i} Image`, type: 'image', group: `Pillar Card ${i}` },
-        { key: `p${i}_division`, label: `Pillar ${i} Division Badge`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_sublabel`, label: `Pillar ${i} Sub-Label`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_c1`, label: `Pillar ${i} Bullet 1`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_c2`, label: `Pillar ${i} Bullet 2`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_c3`, label: `Pillar ${i} Bullet 3`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_c4`, label: `Pillar ${i} Bullet 4`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_btn_text`, label: `Pillar ${i} Primary Button Text`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_btn_url`, label: `Pillar ${i} Primary Button Link`, type: 'url', group: `Pillar Card ${i}` },
-        { key: `p${i}_btn_color`, label: `Pillar ${i} Primary Button Color`, type: 'color', group: `Pillar Card ${i}` },
-        { key: `p${i}_wa_text`, label: `Pillar ${i} Secondary Button Text`, type: 'text', group: `Pillar Card ${i}` },
-        { key: `p${i}_wa_url`, label: `Pillar ${i} Secondary Button Link`, type: 'url', group: `Pillar Card ${i}` },
-      ]),
-    ],
-  },
-  sec_delivery_widget: {
-    title: '3. 4-Phase Delivery Lifecycle',
-    fields: [
-      { key: 'section_badge', label: 'Section Badge', type: 'text', group: 'Section Header' },
-      { key: 'section_title', label: 'Section Title', type: 'text', group: 'Section Header' },
-      { key: 'section_subtitle', label: 'Section Subtitle', type: 'textarea', group: 'Section Header' },
-      ...[1, 2, 3, 4].flatMap(i => [
-        { key: `s${i}_title`, label: `Phase 0${i} Title`, type: 'text', group: `Phase 0${i}` },
-        { key: `s${i}_desc`, label: `Phase 0${i} Description`, type: 'textarea', group: `Phase 0${i}` },
-        { key: `s${i}_pill`, label: `Phase 0${i} Deliverable Tag`, type: 'text', group: `Phase 0${i}` },
-        { key: `s${i}_meta`, label: `Phase 0${i} Turnaround Note`, type: 'text', group: `Phase 0${i}` },
-        { key: `s${i}_color`, label: `Phase 0${i} Badge Color`, type: 'color', group: `Phase 0${i}` },
-      ]),
-    ],
-  },
-  sec_projects_widget: {
-    title: '4. Featured Projects Showcase',
-    fields: [
-      { key: 'section_badge', label: 'Section Badge', type: 'text', group: 'Section Header' },
-      { key: 'section_title', label: 'Section Title', type: 'text', group: 'Section Header' },
-      { key: 'section_subtitle', label: 'Section Subtitle', type: 'textarea', group: 'Section Header' },
-      { key: 'all_btn_text', label: 'Header Button Text', type: 'text', group: 'Buttons & Colors' },
-      { key: 'all_btn_url', label: 'Header Button Link', type: 'url', group: 'Buttons & Colors' },
-      { key: 'all_btn_bg', label: 'Header Button Background Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'all_btn_color', label: 'Header Button Text Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'card_link_text', label: 'Card Action Link Text', type: 'text', group: 'Buttons & Colors' },
-      { key: 'card_link_url', label: 'Card Action Link URL', type: 'url', group: 'Buttons & Colors' },
-      { key: 'card_link_color', label: 'Card Action Link Color', type: 'color', group: 'Buttons & Colors' },
-      ...[1, 2, 3].flatMap(i => [
-        { key: `pr${i}_title`, label: `Project ${i} Title`, type: 'text', group: `Project Card ${i}` },
-        { key: `pr${i}_desc`, label: `Project ${i} Description`, type: 'textarea', group: `Project Card ${i}` },
-        { key: `pr${i}_image`, label: `Project ${i} Image`, type: 'image', group: `Project Card ${i}` },
-        { key: `pr${i}_cat`, label: `Project ${i} Category Badge`, type: 'text', group: `Project Card ${i}` },
-        { key: `pr${i}_badge_bg`, label: `Project ${i} Badge Color`, type: 'color', group: `Project Card ${i}` },
-        { key: `pr${i}_loc`, label: `Project ${i} Location`, type: 'text', group: `Project Card ${i}` },
-        { key: `pr${i}_t1`, label: `Project ${i} Tag 1`, type: 'text', group: `Project Card ${i}` },
-        { key: `pr${i}_t2`, label: `Project ${i} Tag 2`, type: 'text', group: `Project Card ${i}` },
-        { key: `pr${i}_t3`, label: `Project ${i} Tag 3`, type: 'text', group: `Project Card ${i}` },
-      ]),
-    ],
-  },
-  sec_industries_widget: {
-    title: '5. Sectors We Serve',
-    fields: [
-      { key: 'section_badge', label: 'Section Badge', type: 'text', group: 'Section Header' },
-      { key: 'section_title', label: 'Section Title', type: 'text', group: 'Section Header' },
-      { key: 'section_subtitle', label: 'Section Subtitle', type: 'textarea', group: 'Section Header' },
-      { key: 'bg_color', label: 'Panel Background Color', type: 'color', group: 'Colors' },
-      { key: 'accent_color', label: 'Accent & Icon Color', type: 'color', group: 'Colors' },
-      ...[1, 2, 3, 4, 5, 6].flatMap(i => [
-        { key: `ind${i}_title`, label: `Sector ${i} Title`, type: 'text', group: `Industry Sectors` },
-        { key: `ind${i}_desc`, label: `Sector ${i} Description`, type: 'textarea', group: `Industry Sectors` },
-      ]),
-    ],
-  },
-  sec_reviews_widget: {
-    title: '6. Client Voices (3D Testimonials)',
-    fields: [
-      { key: 'section_badge', label: 'Section Badge', type: 'text', group: 'Section Header' },
-      { key: 'section_title', label: 'Section Title', type: 'text', group: 'Section Header' },
-      { key: 'section_subtitle', label: 'Section Subtitle', type: 'textarea', group: 'Section Header' },
-      { key: 'btn_color', label: 'Slider Button & Accent Color', type: 'color', group: 'Colors' },
-      ...[1, 2, 3, 4, 5].flatMap(i => [
-        { key: `rv${i}_name`, label: `Client ${i} Name`, type: 'text', group: `Review ${i}` },
-        { key: `rv${i}_role`, label: `Client ${i} Role`, type: 'text', group: `Review ${i}` },
-        { key: `rv${i}_headline`, label: `Client ${i} Headline`, type: 'text', group: `Review ${i}` },
-        { key: `rv${i}_quote`, label: `Client ${i} Quote`, type: 'textarea', group: `Review ${i}` },
-        { key: `rv${i}_avatar`, label: `Client ${i} Avatar Photo`, type: 'image', group: `Review ${i}` },
-      ]),
-    ],
-  },
-  sec_estimator_widget: {
-    title: '7. Interactive Project Scope Estimator',
-    fields: [
-      { key: 'section_badge', label: 'Section Badge', type: 'text', group: 'Section Header' },
-      { key: 'section_title', label: 'Section Title', type: 'text', group: 'Section Header' },
-      { key: 'section_subtitle', label: 'Section Subtitle', type: 'textarea', group: 'Section Header' },
-      { key: 'd1_text', label: 'Discipline 1 Option', type: 'text', group: 'Options' },
-      { key: 'd2_text', label: 'Discipline 2 Option', type: 'text', group: 'Options' },
-      { key: 'd3_text', label: 'Discipline 3 Option', type: 'text', group: 'Options' },
-      { key: 'd4_text', label: 'Discipline 4 Option', type: 'text', group: 'Options' },
-      { key: 's1_text', label: 'Sector 1 Option', type: 'text', group: 'Options' },
-      { key: 's2_text', label: 'Sector 2 Option', type: 'text', group: 'Options' },
-      { key: 's3_text', label: 'Sector 3 Option', type: 'text', group: 'Options' },
-      { key: 's4_text', label: 'Sector 4 Option', type: 'text', group: 'Options' },
-      { key: 'btn_text', label: 'Submit Button Text', type: 'text', group: 'Buttons & Colors' },
-      { key: 'whatsapp_phone', label: 'WhatsApp Phone Number', type: 'text', group: 'Buttons & Colors' },
-      { key: 'btn_color', label: 'Submit Button Background Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'btn_text_color', label: 'Submit Button Text Color', type: 'color', group: 'Buttons & Colors' },
-    ],
-  },
-  sec_faq_widget: {
-    title: '8. Frequently Asked Questions',
-    fields: [
-      { key: 'section_badge', label: 'Section Badge', type: 'text', group: 'Section Header' },
-      { key: 'section_title', label: 'Section Title', type: 'text', group: 'Section Header' },
-      { key: 'section_subtitle', label: 'Section Subtitle', type: 'textarea', group: 'Section Header' },
-      { key: 'card_title', label: 'Support Card Title', type: 'text', group: 'Support Card' },
-      { key: 'card_desc', label: 'Support Card Description', type: 'textarea', group: 'Support Card' },
-      { key: 'btn_text', label: 'Support Button Text', type: 'text', group: 'Support Card' },
-      { key: 'btn_url', label: 'Support Button Link', type: 'url', group: 'Support Card' },
-      { key: 'btn_bg', label: 'Support Button Background Color', type: 'color', group: 'Support Card' },
-      { key: 'btn_color', label: 'Support Button Text Color', type: 'color', group: 'Support Card' },
-      ...[1, 2, 3, 4].flatMap(i => [
-        { key: `q${i}`, label: `FAQ Question ${i}`, type: 'text', group: 'FAQ Items' },
-        { key: `a${i}`, label: `FAQ Answer ${i}`, type: 'textarea', group: 'FAQ Items' },
-      ]),
-    ],
-  },
-  sec_cta_banner_widget: {
-    title: '9. Direct Engineering Hotline CTA Banner',
-    fields: [
-      { key: 'badge', label: 'Top Badge Text', type: 'text', group: 'Text & Headings' },
-      { key: 'title', label: 'Banner Title', type: 'text', group: 'Text & Headings' },
-      { key: 'subtitle', label: 'Banner Subtitle', type: 'textarea', group: 'Text & Headings' },
-      { key: 'banner_bg', label: 'Banner Background Color', type: 'color', group: 'Colors' },
-      { key: 'btn1_text', label: 'Primary Button Text', type: 'text', group: 'Buttons & Colors' },
-      { key: 'btn1_url', label: 'Primary Button Link', type: 'url', group: 'Buttons & Colors' },
-      { key: 'btn1_bg', label: 'Primary Button Background Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'btn1_color', label: 'Primary Button Text Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'btn2_text', label: 'Secondary Button Text', type: 'text', group: 'Buttons & Colors' },
-      { key: 'btn2_url', label: 'Secondary Button Link', type: 'url', group: 'Buttons & Colors' },
-      { key: 'btn2_bg', label: 'Secondary Button Background Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'btn2_color', label: 'Secondary Button Text Color', type: 'color', group: 'Buttons & Colors' },
-      { key: 'phone', label: 'Hotline Phone Badge', type: 'text', group: 'Contact Info' },
-      { key: 'address', label: 'Office Address Badge', type: 'text', group: 'Contact Info' },
-    ],
-  },
-};
+function buildStarterPdfBuffer(title, subtitle, bullets = []) {
+  const esc = (s) =>
+    String(s || '')
+      .replace(/[^\x20-\x7E]/g, '-')
+      .replace(/\\/g, '\\\\')
+      .replace(/\(/g, '\\(')
+      .replace(/\)/g, '\\)');
 
-function buildSmartSectionFields(settings) {
-  const fields = [];
-  for (let i = 1; i <= 35; i++) {
-    if (settings[`has_text_${i}`] === 'yes') {
-      const val = String(settings[`text_${i}`] || '');
-      const preview = val.length > 42 ? val.slice(0, 42) + '…' : val;
-      fields.push({
-        key: `text_${i}`,
-        label: `Text #${i} (${preview || 'Editable Text'})`,
-        type: val.length > 85 ? 'textarea' : 'text',
-        group: 'Texts & Headings',
-      });
-    }
-  }
-  for (let i = 1; i <= 10; i++) {
-    if (settings[`has_img_${i}`] === 'yes') {
-      fields.push({
-        key: `img_${i}`,
-        label: `Image #${i}`,
-        type: 'image',
-        group: 'Images (Media Library)',
-      });
-    }
-  }
-  for (let i = 1; i <= 8; i++) {
-    if (settings[`has_btn_${i}`] === 'yes') {
-      const btxt = settings[`btn_${i}_text`] || `Button #${i}`;
-      fields.push(
-        { key: `btn_${i}_text`, label: `Button #${i} Text (${btxt})`, type: 'text', group: 'Buttons & Colors' },
-        { key: `btn_${i}_url`, label: `Button #${i} Link URL`, type: 'url', group: 'Buttons & Colors' },
-        { key: `btn_${i}_bg`, label: `Button #${i} Background Color`, type: 'color', group: 'Buttons & Colors' },
-        { key: `btn_${i}_color`, label: `Button #${i} Text Color`, type: 'color', group: 'Buttons & Colors' }
-      );
-    }
-  }
-  fields.push(
-    { key: 'style_all_btn_bg', label: 'Override All Buttons Background Color', type: 'color', group: 'Section Style Overrides' },
-    { key: 'style_all_btn_color', label: 'Override All Buttons Text Color', type: 'color', group: 'Section Style Overrides' },
-    { key: 'style_heading_color', label: 'Override Section Headings Color', type: 'color', group: 'Section Style Overrides' },
-    { key: 'style_body_color', label: 'Override Section Paragraphs Color', type: 'color', group: 'Section Style Overrides' }
-  );
-  return fields;
-}
+  const contentLines = [
+    'BT',
+    '/F1 18 Tf',
+    '54 736 Td',
+    `(${esc('STAR ENGINEERING CORPORATION')}) Tj`,
+    '/F2 10 Tf',
+    '0 -16 Td',
+    `(${esc('B/9, South Banasree, Dhaka-1219, Bangladesh  |  Phone/WhatsApp: +8801406080220')}) Tj`,
+    '/F1 15 Tf',
+    '0 -34 Td',
+    `(${esc(title)}) Tj`,
+    '/F2 11 Tf',
+    '0 -18 Td',
+    `(${esc(subtitle)}) Tj`,
+    '0 -28 Td',
+  ];
+  bullets.forEach((b) => {
+    contentLines.push(`(${esc('-  ' + b)}) Tj`);
+    contentLines.push('0 -20 Td');
+  });
+  contentLines.push('0 -26 Td');
+  contentLines.push(`(${esc('Official Engineering Reference Document - Star Engineering Corporation, Dhaka.')}) Tj`);
+  contentLines.push('ET');
+  const streamBody = contentLines.join('\n');
 
-function runSeed() {
-  const defaultSnapshotPath = path.join(DATA_DIR, 'cms-seed-default.json');
-  const exportPayloadPath = path.join(WP_EXPORT_DIR, 'elementor_all_pages_payload.json');
-
-  if (!fs.existsSync(exportPayloadPath) && fs.existsSync(defaultSnapshotPath)) {
-    fs.copyFileSync(defaultSnapshotPath, path.join(DATA_DIR, 'cms-db.json'));
-    console.log('Restored cms-db.json from cms-seed-default.json snapshot.');
-    return;
-  }
-
-  console.log('1. Copying media uploads...');
-  const mediaCatalog = copyUploadsRecursive(WP_UPLOADS_DIR);
-  console.log(`   Copied ${mediaCatalog.length} media files to backend and frontend.`);
-
-  console.log('2. Reading Elementor payload and page dumps...');
-  const payloadRaw = JSON.parse(fs.readFileSync(exportPayloadPath, 'utf8'));
-  const pagesDump = JSON.parse(fs.readFileSync(path.join(WP_EXPORT_DIR, 'pages_dump.json'), 'utf8'));
-
-  const PAGE_META = {
-    14: { slug: 'home', title: 'Home', route: '/' },
-    16: { slug: 'about-us', title: 'About Us', route: '/about-us' },
-    20: { slug: 'projects', title: 'Projects', route: '/projects' },
-    22: { slug: 'gallery', title: 'Gallery', route: '/gallery' },
-    31: { slug: 'services', title: 'Services', route: '/services' },
-    37: { slug: 'contact-us', title: 'Contact Us', route: '/contact-us' },
-    39: { slug: 'civil-construction', title: 'Civil Construction', route: '/services/civil-construction' },
-    41: { slug: 'total-hvac-solution', title: 'Total HVAC Solution', route: '/services/total-hvac-solution' },
-    43: { slug: 'thai-aluminum-glass-works', title: 'Thai Aluminum & Glass Works', route: '/services/thai-aluminum-glass-works' },
-    45: { slug: 'sandwich-panel-installation', title: 'Sandwich Panel Installation', route: '/services/sandwich-panel-installation' },
-  };
-
-  const pages = {};
-
-  for (const [pidStr, pData] of Object.entries(payloadRaw)) {
-    const pid = Number(pidStr);
-    const meta = PAGE_META[pid];
-    if (!meta) continue;
-
-    const normalizedData = normalizeObject(pData);
-    const sections = [];
-
-    for (let idx = 0; idx < (normalizedData.elements || []).length; idx++) {
-      const container = normalizedData.elements[idx];
-      const widget = (container.elements && container.elements[0]) || container;
-      const widgetType = widget.widgetType;
-      const settings = widget.settings || {};
-
-      let title = settings.section_label || `Section ${idx + 1}`;
-      let fields = [];
-
-      if (HOME_WIDGET_SCHEMAS[widgetType]) {
-        title = HOME_WIDGET_SCHEMAS[widgetType].title;
-        fields = HOME_WIDGET_SCHEMAS[widgetType].fields;
-      } else if (widgetType === 'sec_smart_section_widget') {
-        title = `${idx + 1}. ${settings.section_label || 'Page Section'}`;
-        fields = buildSmartSectionFields(settings);
-      }
-
-      sections.push({
-        id: widget.id || `sec_${pid}_${idx}`,
-        widgetType,
-        title,
-        settings,
-        fields,
-      });
-    }
-
-    pages[meta.slug] = {
-      id: pid,
-      slug: meta.slug,
-      title: meta.title,
-      route: meta.route,
-      custom_css: normalizedData.custom_css || '',
-      custom_js: normalizedData.custom_js || '',
-      updatedAt: new Date().toISOString(),
-      sections,
-    };
-  }
-
-  const siteSettings = {
-    siteTitle: 'Star Engineering Corporation',
-    tagline: 'Engineering Landmarks. Controlling Climates.',
-    logoUrl: '/uploads/2026/05/logo-tr.png',
-    phone: '+8801406080220',
-    whatsapp: '+8801406080220',
-    email: 'info@starengineeringbd.com',
-    address: 'B/9, South Banasree, Dhaka-1219, Bangladesh',
-    ceoName: 'Rifat Hasan',
-    navbar: {
-      ctaText: 'Request a Quote',
-      ctaUrl: '/contact-us',
-      ctaBgColor: '#ffffff',
-      ctaTextColor: '#1d4ed8',
-      ctaBorderColor: '#1d4ed8',
-      links: [
-        { label: 'Home', href: '/' },
-        { label: 'About Us', href: '/about-us' },
-        {
-          label: 'Services',
-          href: '/services',
-          children: [
-            { label: 'Civil Construction', href: '/services/civil-construction' },
-            { label: 'Total HVAC Solution', href: '/services/total-hvac-solution' },
-            { label: 'Sandwich Panel Installation', href: '/services/sandwich-panel-installation' },
-            { label: 'Thai Aluminum & Glass Works', href: '/services/thai-aluminum-glass-works' },
-          ],
-        },
-        { label: 'Gallery', href: '/gallery' },
-        { label: 'Projects', href: '/projects' },
-        { label: 'Contact Us', href: '/contact-us' },
-      ],
-    },
-    footer: {
-      brandTitle: 'Star Engineering',
-      brandSub: 'Corporation • Bangladesh',
-      description:
-        'Premier multi-disciplinary engineering contractor delivering heavy RCC framing, ISO pharmaceutical cleanrooms, walk-in cold storage facilities, and modern architectural glass facades nationwide.',
-      copyright: '© 2026 Star Engineering Corporation. All rights reserved.',
-      statusText: 'Deployment Standby Nationwide',
-      badges: ['BNBC 2020 Compliant', 'ISO 9001:2015 Ready', 'PWD & RAJUK Standard'],
-      ribbon: [
-        { title: '50+ Turnkey Deliveries', subtitle: 'Industrial, Commercial & Civic' },
-        { title: 'BNBC 2020 & ISO Standards', subtitle: 'Strict Structural & MEP Compliance' },
-        { title: 'Fast BOQ & Tender Audit', subtitle: 'Quotes Reviewed in 24–48 Hours' },
-        { title: 'Engineering Squad Standby', subtitle: 'Dhaka HQ & Nationwide Deployment' },
-      ],
-      socials: {
-        facebook: 'https://facebook.com/',
-        linkedin: 'https://linkedin.com/',
-        whatsapp: 'https://wa.me/+8801406080220',
-      },
-    },
-  };
-
-  const initialInquiries = [
-    {
-      id: 'inq_demo_1',
-      name: 'Engr. Mahmudul Hasan',
-      company: 'Apex Pharma Ltd.',
-      phone: '+8801711002233',
-      email: 'mahmud@apexpharma.com.bd',
-      discipline: 'Total HVAC & Cleanroom',
-      sector: 'Pharma Cleanroom / Lab',
-      message: 'Requesting ISO Class 7 cleanroom HVAC & PUF panel BOQ for our Gazipur facility.',
-      status: 'new',
-      createdAt: new Date().toISOString(),
-    },
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    `6 0 obj\n<< /Length ${Buffer.byteLength(streamBody, 'utf8')} >>\nstream\n${streamBody}\nendstream\nendobj\n`,
   ];
 
-  const dbPayload = {
-    siteSettings,
-    pages,
-    media: mediaCatalog,
-    inquiries: initialInquiries,
-  };
-
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(path.join(DATA_DIR, 'cms-db.json'), JSON.stringify(dbPayload, null, 2), 'utf8');
-  fs.writeFileSync(path.join(DATA_DIR, 'cms-seed-default.json'), JSON.stringify(dbPayload, null, 2), 'utf8');
-  console.log(`3. Successfully wrote cms-db.json with ${Object.keys(pages).length} pages and ${mediaCatalog.length} media assets!`);
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objects.forEach((obj) => {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += obj;
+  });
+  const xrefOffset = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
 }
 
-runSeed();
+const STARTER_DOCS = [
+  {
+    id: 'res_seed_1',
+    fileNameOnDisk: 'star-engineering-corporate-profile-2026.pdf',
+    originalName: 'Star-Engineering-Corporate-Profile-2026.pdf',
+    title: 'Corporate Pre-Qualification & Turnkey Capability Profile',
+    category: 'corporate',
+    badge: 'Corporate Profile',
+    version: '2026 Edition',
+    description:
+      'Executive overview of Star Engineering Corporation divisions, leadership, safety governance, and 3-tier milestone execution framework.',
+    bullets: [
+      '4 Core Divisions: Civil & RCC, Total HVAC & Cleanrooms, PUF/PIR Panels, Thai Glass Works',
+      '24-48 Hour Transparent Engineering BOQ & CAD Feasibility Turnaround',
+      '3-Tier Milestone Contract Structure Tied Strictly to Verified Site Deliverables',
+      'Full Compliance with BNBC 2020, ISO 14644-1, and PWD/RAJUK Standards',
+    ],
+  },
+  {
+    id: 'res_seed_2',
+    fileNameOnDisk: 'bnbc-2020-structural-concrete-qa-checklist.pdf',
+    originalName: 'BNBC-2020-Structural-Concrete-QA-Checklist.pdf',
+    title: 'BNBC 2020 Structural & Heavy RCC Quality Assurance Protocol',
+    category: 'civil',
+    badge: 'Civil & Structural',
+    version: 'BNBC 2020 Rev 2',
+    description:
+      'Field inspection checklist covering geotechnical soil testing, rebar tensile verification, slump/cylinder testing, and seismic detailing.',
+    bullets: [
+      'Sub-soil Investigation, Pile Load Testing & Deep Foundation Verification',
+      'BUET Lab Rebar Yield Strength & Concrete Cylinder Crush Testing',
+      'Seismic Shear Wall, Column Joint Confinement & Shuttering Alignment QA',
+      'Stage-by-Stage Structural Engineer Sign-off Prior to Slab Casting',
+    ],
+  },
+  {
+    id: 'res_seed_3',
+    fileNameOnDisk: 'iso-14644-cleanroom-hvac-validation-guide.pdf',
+    originalName: 'ISO-14644-Cleanroom-HVAC-Validation-Guide.pdf',
+    title: 'ISO 14644-1 Pharmaceutical Cleanroom & HVAC Commissioning Guide',
+    category: 'hvac',
+    badge: 'HVAC & Cleanrooms',
+    version: 'ISO 14644-1',
+    description:
+      'Technical guide for positive pressure cascades, HEPA terminal filtration, air changes per hour (ACH), and chiller/VRF balancing.',
+    bullets: [
+      'ISO Class 5 to Class 8 Sterile Room Pressure Differential Cascade Design',
+      'Terminal H13/H14 HEPA Filter DOP/PAO Integrity Leak Testing',
+      'Central Chiller, VRF/VRV & Dehumidification Psychrometric Control',
+      'Airborne Particle Count Validation & As-Built Handover Documentation',
+    ],
+  },
+  {
+    id: 'res_seed_4',
+    fileNameOnDisk: 'puf-pir-cold-room-and-curtain-wall-specs.pdf',
+    originalName: 'PUF-PIR-Cold-Storage-Curtain-Wall-Datasheet.pdf',
+    title: 'PUF/PIR Cold Room Panels & Curtain Wall Glazing Datasheet',
+    category: 'panels',
+    badge: 'Panels & Glazing',
+    version: 'Spec Sheet v3.1',
+    description:
+      'Thermal conductivity ratings, panel thicknesses (50mm–200mm), cam-lock vapor sealing, and double-glazed acoustic curtain wall specs.',
+    bullets: [
+      'High-Density PUF (40-42 kg/m3) & Fire-Retardant PIR Insulated Sandwich Panels',
+      'Temperature Range Selection: +15C Pharma Stores down to -40C Blast Freezers',
+      'Unitized Double-Glazed Low-E Curtain Walls Engineered for Wind Loads',
+      'Acoustic Tempered Office Partitions & Commercial Auto-Sensor Doors',
+    ],
+  },
+];
+
+const DEFAULT_GALLERY = [
+  {
+    id: 'gal_seed_1',
+    cat: 'civil',
+    tag: 'Civil & RCC',
+    title: 'Heavy RCC Framing & Tower Cranes',
+    desc: 'Structural concrete columns, slab shuttering, and crane operations.',
+    img: '/uploads/2026/06/afg.jpeg',
+  },
+  {
+    id: 'gal_seed_2',
+    cat: 'civil',
+    tag: 'Civil & RCC',
+    title: 'Vutail Jame Mosque Domes & RCC',
+    desc: 'Architectural mosque dome geometry and ornamental facade concrete.',
+    img: '/uploads/2026/06/assdd.jpeg',
+  },
+  {
+    id: 'gal_seed_3',
+    cat: 'hvac',
+    tag: 'HVAC Cleanrooms',
+    title: 'Pharma Cleanroom & HEPA Cascades',
+    desc: 'ISO-certified positive pressure cleanroom airlocks and modular walls.',
+    img: '/uploads/2026/06/WhatsApp-Image-2026-05-11-at-3.23.23-PM.jpeg',
+  },
+  {
+    id: 'gal_seed_4',
+    cat: 'hvac',
+    tag: 'HVAC Cleanrooms',
+    title: 'Central Chiller Plant & Air Trunk Lines',
+    desc: 'Industrial chilled-water piping, insulated GI ducting, and VRF manifolds.',
+    img: '/uploads/2026/06/3.23.23-PM.jpeg',
+  },
+  {
+    id: 'gal_seed_5',
+    cat: 'panels',
+    tag: 'Sandwich Panels',
+    title: 'Walk-In Freezer & PUF Envelope',
+    desc: 'High-density cam-lock PUF thermal panels for sub-zero cold rooms.',
+    img: '/uploads/2026/06/WhatsApp-Image-2026-05-11-at-3.26.50-PM.jpeg',
+  },
+  {
+    id: 'gal_seed_6',
+    cat: 'panels',
+    tag: 'Sandwich Panels',
+    title: 'Warehouse Insulated Roof Decking',
+    desc: 'Leak-proof insulated corrugated roof panels for industrial plants.',
+    img: '/uploads/2026/06/alkhf.jpeg',
+  },
+  {
+    id: 'gal_seed_7',
+    cat: 'glass',
+    tag: 'Aluminium & Glass',
+    title: 'Spider Glazing & Glass Curtain Wall',
+    desc: 'Unitized double-glazed facade engineered for wind-load resilience.',
+    img: '/uploads/2026/06/adfgh.jpeg',
+  },
+  {
+    id: 'gal_seed_8',
+    cat: 'glass',
+    tag: 'Aluminium & Glass',
+    title: 'Frameless Acoustic Glass Partitions',
+    desc: 'Tempered acoustic glass partitions and auto-sensor commercial doors.',
+    img: '/uploads/2026/06/asssdd.jpeg',
+  },
+];
+
+const DEFAULT_PROJECTS = [
+  {
+    id: 'proj_seed_1',
+    cat: 'civil',
+    badge: 'Civil & Structural',
+    title: 'Tanshir Condominium',
+    desc: 'Multi-story seismic RCC residential development with deep foundation engineering.',
+    img: '/uploads/2026/06/afgg.jpeg',
+    btnText: 'Consult on Civil Scope →',
+    btnUrl: 'https://wa.me/+8801406080220',
+  },
+  {
+    id: 'proj_seed_2',
+    cat: 'hvac',
+    badge: 'HVAC & Cleanrooms',
+    title: 'Sterile Cleanroom & Central HVAC',
+    desc: 'ISO-classified positive pressure cleanroom suites and VRF/chiller air handling.',
+    img: '/uploads/2026/06/vadim-babenko-IUuVB1nLsQU-unsplash.jpg',
+    btnText: 'Consult on Cleanroom Scope →',
+    btnUrl: 'https://wa.me/+8801406080220',
+  },
+  {
+    id: 'proj_seed_3',
+    cat: 'panels',
+    badge: 'Cold Chain & Panels',
+    title: 'Cold Chain Storage Facility',
+    desc: 'High-density PUF/PIR insulated cold rooms engineered for sub-zero thermal retention.',
+    img: '/uploads/2026/06/WhatsApp-Image-2026-05-11-at-3.26.50-PM.jpeg',
+    btnText: 'Consult on Cold Storage →',
+    btnUrl: 'https://wa.me/+8801406080220',
+  },
+  {
+    id: 'proj_seed_4',
+    cat: 'glass',
+    badge: 'Aluminium & Glazing',
+    title: 'Corporate Curtain Wall Facade',
+    desc: 'Double-glazed unitized curtain walls and spider glass lobby entrances.',
+    img: '/uploads/2026/06/adfgh.jpeg',
+    btnText: 'Consult on Glazing Scope →',
+    btnUrl: 'https://wa.me/+8801406080220',
+  },
+  {
+    id: 'proj_seed_5',
+    cat: 'civil',
+    badge: 'Industrial RCC & Steel',
+    title: 'Industrial Factory Complex',
+    desc: 'Heavy-duty industrial floor slabs, steel trusses, and plant infrastructure.',
+    img: '/uploads/2026/06/ajkla.jpeg',
+    btnText: 'Consult on Industrial Scope →',
+    btnUrl: 'https://wa.me/+8801406080220',
+  },
+  {
+    id: 'proj_seed_6',
+    cat: 'panels',
+    badge: 'Thermal Cladding',
+    title: 'Warehouse Thermal Envelope',
+    desc: 'Weather-sealed insulated roofing and hygienic partition walls.',
+    img: '/uploads/2026/06/alkhf.jpeg',
+    btnText: 'Consult on Cladding Scope →',
+    btnUrl: 'https://wa.me/+8801406080220',
+  },
+];
+
+async function runSeed() {
+  console.log('Ensuring baseline Neon PostgreSQL CMS records...');
+
+  // 1. Ensure SiteConfig exists
+  await prisma.siteConfig.upsert({
+    where: { id: 'global' },
+    update: {},
+    create: {
+      id: 'global',
+      siteTitle: 'Star Engineering Corporation',
+      brandTagline: 'Civil • HVAC • Cleanroom • Glazing',
+      tagline: 'Engineering Landmarks. Controlling Climates.',
+      logoUrl: '/uploads/2026/05/logo-tr.png',
+      phone: '+8801406080220',
+      whatsapp: '+8801406080220',
+      email: 'info@starengineeringbd.com',
+      address: 'B/9, South Banasree, Dhaka-1219, Bangladesh',
+      warehouseAddress: 'Plot 42, BSCIC Industrial Estate, Tongi, Gazipur-1710, Bangladesh',
+      ceoName: 'Rifat Hasan',
+      navbar: {},
+      footer: {},
+    },
+  });
+
+  // 2. Ensure /resources page exists
+  const existingResourcesPage = await prisma.cmsPage.findUnique({ where: { slug: 'resources' } });
+  if (!existingResourcesPage) {
+    const defaultResourcesSections = [
+      {
+        id: 'resources_hero',
+        title: '1. Resources Hero Header',
+        widgetType: 'sec_smart_section',
+        settings: {
+          badge: 'Technical Documentation & Client Downloads',
+          text_1: 'Engineering Specifications, Profiles & Compliance Guides.',
+          text_2:
+            'Read online or download official Star Engineering pre-qualification profiles, BNBC structural checklists, ISO cleanroom standards, and technical datasheets.',
+        },
+        fields: [
+          { key: 'badge', label: 'Hero Top Badge', type: 'text', group: 'Header' },
+          { key: 'text_1', label: 'Main Heading', type: 'text', group: 'Header' },
+          { key: 'text_2', label: 'Subtitle Description', type: 'textarea', group: 'Header' },
+        ],
+      },
+      {
+        id: 'resources_cta',
+        title: '2. Bottom Request Drawings CTA',
+        widgetType: 'sec_smart_section',
+        settings: {
+          text_1: 'Need Project-Specific CAD Drawings or a Custom BOQ?',
+          text_2:
+            'Our structural, HVAC, and glazing engineers prepare tailored shop drawings and itemized tender estimates within 24–48 hours.',
+          btn_1_text: 'Request Custom BOQ via WhatsApp →',
+          btn_1_url: 'https://wa.me/+8801406080220',
+          btn_2_text: 'Contact Engineering Desk',
+          btn_2_url: '/contact-us',
+        },
+        fields: [
+          { key: 'text_1', label: 'CTA Heading', type: 'text', group: 'CTA' },
+          { key: 'text_2', label: 'CTA Subtitle', type: 'textarea', group: 'CTA' },
+          { key: 'btn_1_text', label: 'Primary Button Text', type: 'text', group: 'CTA' },
+          { key: 'btn_1_url', label: 'Primary Button URL', type: 'url', group: 'CTA' },
+        ],
+      },
+    ];
+    await prisma.cmsPage.create({
+      data: {
+        slug: 'resources',
+        title: 'Resources',
+        route: '/resources',
+        sections: defaultResourcesSections,
+        seedSections: defaultResourcesSections,
+      },
+    });
+  }
+
+  // 3. Ensure Gallery Items exist if table is empty
+  if ((await prisma.galleryItem.count()) === 0) {
+    for (let i = 0; i < DEFAULT_GALLERY.length; i++) {
+      const g = DEFAULT_GALLERY[i];
+      await prisma.galleryItem.create({
+        data: {
+          id: g.id,
+          cat: g.cat,
+          tag: g.tag,
+          title: g.title,
+          desc: g.desc || '',
+          img: g.img,
+          sortOrder: i,
+        },
+      });
+    }
+  }
+
+  // 4. Ensure Project Items exist if table is empty
+  if ((await prisma.projectItem.count()) === 0) {
+    for (let i = 0; i < DEFAULT_PROJECTS.length; i++) {
+      const p = DEFAULT_PROJECTS[i];
+      await prisma.projectItem.create({
+        data: {
+          id: p.id,
+          cat: p.cat,
+          badge: p.badge,
+          title: p.title,
+          desc: p.desc || '',
+          img: p.img,
+          btnText: p.btnText || 'Consult on Similar Scope →',
+          btnUrl: p.btnUrl || 'https://wa.me/+8801406080220',
+          sortOrder: i,
+        },
+      });
+    }
+  }
+
+  // 5. Ensure starter PDFs exist on disk and ResourceDocument table has baseline entries if empty
+  const resDir = path.join(envConfig.UPLOADS_DIR, 'resources');
+  fs.mkdirSync(resDir, { recursive: true });
+  STARTER_DOCS.forEach((doc) => {
+    const diskPath = path.join(resDir, doc.fileNameOnDisk);
+    if (!fs.existsSync(diskPath)) {
+      fs.writeFileSync(diskPath, buildStarterPdfBuffer(doc.title, `${doc.badge} • ${doc.version}`, doc.bullets));
+    }
+  });
+
+  if ((await prisma.resourceDocument.count()) === 0) {
+    for (const d of STARTER_DOCS) {
+      await prisma.resourceDocument.create({
+        data: {
+          id: d.id,
+          title: d.title,
+          category: d.category,
+          badge: d.badge,
+          version: d.version,
+          description: d.description,
+          fileUrl: `/uploads/resources/${d.fileNameOnDisk}`,
+          resourceType: 'local',
+          originalName: d.originalName,
+          fileExt: 'PDF',
+          mimeType: 'application/pdf',
+          fileSize: fs.statSync(path.join(resDir, d.fileNameOnDisk)).size,
+        },
+      });
+    }
+  }
+
+  // 6. Sync bundled static media library images into MediaAsset with unique IDs
+  await prisma.mediaAsset.deleteMany({ where: { id: 'media_323032362f' } });
+  const bundledImages = collectBundledImages(envConfig.UPLOADS_DIR, envConfig.UPLOADS_DIR);
+  for (const img of bundledImages) {
+    await prisma.mediaAsset.upsert({
+      where: { id: img.id },
+      update: {
+        name: img.name,
+        url: img.url,
+        size: img.size,
+        folder: img.folder,
+      },
+      create: {
+        id: img.id,
+        name: img.name,
+        url: img.url,
+        size: img.size,
+        folder: img.folder,
+      },
+    });
+  }
+
+  const [pagesCount, galleryCount, projectsCount, resourcesCount, mediaCount, inquiriesCount] =
+    await Promise.all([
+      prisma.cmsPage.count(),
+      prisma.galleryItem.count(),
+      prisma.projectItem.count(),
+      prisma.resourceDocument.count(),
+      prisma.mediaAsset.count(),
+      prisma.inquiry.count(),
+    ]);
+
+  console.log(
+    `Neon PostgreSQL verified: ${pagesCount} pages, ${galleryCount} gallery items, ${projectsCount} projects, ${resourcesCount} resources, ${mediaCount} media assets, ${inquiriesCount} inquiries.`
+  );
+}
+
+runSeed()
+  .catch((err) => {
+    console.error('Seed failed:', err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

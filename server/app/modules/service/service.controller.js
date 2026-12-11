@@ -4,12 +4,12 @@ const { ServiceService } = require('./service.service');
 
 const ServiceController = {
   getAll: asyncHandler(async (_req, res) => {
-    const data = ServiceService.getAllServices();
+    const data = await ServiceService.getAllServices();
     sendResponse(res, { message: 'Services fetched', data });
   }),
 
   create: asyncHandler(async (req, res) => {
-    const data = ServiceService.createService(req.body);
+    const data = await ServiceService.createService(req.body);
     sendResponse(res, {
       statusCode: 201,
       message: `Service "${data.service.title}" published at ${data.service.route}`,
@@ -18,7 +18,7 @@ const ServiceController = {
   }),
 
   remove: asyncHandler(async (req, res) => {
-    const data = ServiceService.deleteService(req.params.slug);
+    const data = await ServiceService.deleteService(req.params.slug);
     sendResponse(res, { message: 'Service removed', data });
   }),
 };

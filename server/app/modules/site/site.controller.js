@@ -4,12 +4,12 @@ const { SiteService } = require('./site.service');
 
 const SiteController = {
   get: asyncHandler(async (_req, res) => {
-    const siteSettings = SiteService.getSiteSettings();
+    const siteSettings = await SiteService.getSiteSettings();
     sendResponse(res, { message: 'Site settings retrieved successfully', data: siteSettings });
   }),
 
   update: asyncHandler(async (req, res) => {
-    const siteSettings = SiteService.updateSiteSettings(req.body);
+    const siteSettings = await SiteService.updateSiteSettings(req.body);
     sendResponse(res, {
       message: 'Site settings updated successfully',
       data: { siteSettings },

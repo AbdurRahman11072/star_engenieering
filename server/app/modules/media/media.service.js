@@ -1,43 +1,50 @@
-const { readDb, writeDb } = require('../../../lib/db');
+const { prisma } = require('../../../lib/prisma');
 const AppError = require('../../error/AppError');
+const { uploadToCloudinary, deleteFromCloudinary } = require('../../utils/cloudinary');
 
 const MediaService = {
-  /** Returns all catalogued Media Library assets. */
-  getAllMedia() {
-    const db = readDb();
-    return db.media || [];
+  /** Returns all Media Library assets stored in Neon PostgreSQL. */
+  async getAllMedia() {
+    return prisma.mediaAsset.findMany({
+      orderBy: { uploadedAt: 'desc' },
+    });
   },
 
-  /** Registers an uploaded image asset inside cms-db.json. */
-  registerUploadedMedia(file) {
+  /** Uploads an image to Cloudinary and registers its metadata in PostgreSQL. */
+  async registerUploadedMedia(file) {
     if (!file) {
       throw new AppError(400, 'No image file provided');
     }
-    const relUrl = `/uploads/2026/11/${file.filename}`;
-    const db = readDb();
-    const newMedia = {
-      id: 'media_' + Date.now(),
-      name: file.originalname,
-      url: relUrl,
-      size: file.size,
-      folder: '2026/11',
-      uploadedAt: new Date().toISOString(),
-    };
-    db.media = [newMedia, ...(db.media || [])];
-    writeDb(db);
-    return newMedia;
+
+    const uploaded = await uploadToCloudinary(file.path, {
+      folder: 'star-engineering/media',
+      resourceType: 'image',
+    });
+
+    return prisma.mediaAsset.create({
+      data: {
+        id: 'media_' + Date.now(),
+        name: file.originalname,
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+        resourceType: uploaded.resourceType || 'image',
+        size: uploaded.bytes || file.size || 0,
+        folder: 'star-engineering/media',
+      },
+    });
   },
 
-  /** Removes a media item record by id. */
-  deleteMedia(id) {
-    const db = readDb();
-    const idx = (db.media || []).findIndex((m) => m.id === id);
-    if (idx === -1) {
+  /** Deletes a media record from PostgreSQL and removes it from Cloudinary if cloud-hosted. */
+  async deleteMedia(id) {
+    const existing = await prisma.mediaAsset.findUnique({ where: { id } });
+    if (!existing) {
       throw new AppError(404, 'Media item not found');
     }
-    const removed = db.media.splice(idx, 1)[0];
-    writeDb(db);
-    return { media: removed };
+    await prisma.mediaAsset.delete({ where: { id } });
+    if (existing.publicId || (existing.url && existing.url.includes('cloudinary.com'))) {
+      await deleteFromCloudinary(existing.publicId || existing.url, existing.resourceType || 'image');
+    }
+    return { media: existing };
   },
 };
 

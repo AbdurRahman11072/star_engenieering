@@ -1,11 +1,16 @@
+const os = require('os');
+const fs = require('fs');
+const path = require('path');
 const multer = require('multer');
 const { Router } = require('express');
 const authMiddleware = require('../../middleware/authMiddleware');
-const { ResourceService } = require('./resource.service');
 const { ResourceController } = require('./resource.controller');
 
+const resourceTempDir = path.join(os.tmpdir(), 'star-engineering-resources');
+fs.mkdirSync(resourceTempDir, { recursive: true });
+
 const resourceStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, ResourceService.RESOURCES_DIR),
+  destination: (_req, _file, cb) => cb(null, resourceTempDir),
   filename: (_req, file, cb) => {
     const safeName = file.originalname.replace(/[^a-zA-Z0-9._-]/g, '-');
     cb(null, `${Date.now()}-${safeName}`);

@@ -1,0 +1,127 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../server/generated/prisma"
+}
+
+enum InquiryStatus {
+  new
+  reviewed
+  contacted
+  archived
+}
+
+model SiteConfig {
+  id               String   @id @default("global")
+  siteTitle        String   @default("Star Engineering Corporation")
+  brandTagline     String   @default("Civil • HVAC • Cleanroom • Glazing")
+  tagline          String   @default("Engineering Landmarks. Controlling Climates.")
+  logoUrl          String   @default("/uploads/2026/05/logo-tr.png")
+  phone            String   @default("+8801406080220")
+  whatsapp         String   @default("+8801406080220")
+  email            String   @default("info@starengineeringbd.com")
+  address          String   @default("B/9, South Banasree, Dhaka-1219, Bangladesh")
+  warehouseAddress String   @default("Plot 42, BSCIC Industrial Estate, Tongi, Gazipur-1710, Bangladesh")
+  ceoName          String   @default("Rifat Hasan")
+  navbar           Json     @default("{}")
+  footer           Json     @default("{}")
+  updatedAt        DateTime @updatedAt
+}
+
+model CmsPage {
+  id              Int      @id @default(autoincrement())
+  slug            String   @unique
+  title           String
+  route           String
+  isServiceDetail Boolean  @default(false)
+  sections        Json     @default("[]")
+  seedSections    Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model CustomService {
+  id          String   @id
+  slug        String   @unique
+  title       String
+  badge       String
+  desc        String
+  img         String
+  accentColor String   @default("#0d5c3a")
+  waUrl       String
+  route       String
+  isCore      Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ProjectItem {
+  id        String   @id
+  cat       String
+  badge     String
+  title     String
+  desc      String   @default("")
+  img       String
+  btnText   String   @default("Consult on Similar Scope →")
+  btnUrl    String   @default("https://wa.me/+8801406080220")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model GalleryItem {
+  id        String   @id
+  cat       String
+  tag       String
+  title     String
+  desc      String   @default("")
+  img       String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model MediaAsset {
+  id           String   @id
+  name         String
+  url          String
+  publicId     String?
+  resourceType String   @default("image")
+  size         Int      @default(0)
+  folder       String   @default("star-engineering/media")
+  uploadedAt   DateTime @default(now())
+}
+
+model ResourceDocument {
+  id           String   @id
+  title        String
+  category     String   @default("corporate")
+  badge        String   @default("Technical Document")
+  version      String   @default("Latest Release")
+  description  String   @default("")
+  fileUrl      String
+  publicId     String?
+  resourceType String   @default("raw")
+  originalName String
+  fileExt      String
+  mimeType     String   @default("application/pdf")
+  fileSize     Int      @default(0)
+  uploadedAt   DateTime @default(now())
+}
+
+model Inquiry {
+  id         String        @id
+  name       String        @default("Prospective Client")
+  company    String        @default("")
+  phone      String        @default("")
+  email      String        @default("")
+  discipline String        @default("General Inquiry")
+  sector     String        @default("")
+  message    String        @default("")
+  status     InquiryStatus @default(new)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+}

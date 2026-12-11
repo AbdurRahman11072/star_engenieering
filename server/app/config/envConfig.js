@@ -15,6 +15,12 @@ const envConfig = {
   IS_PROD: isProd,
   PORT: Number(process.env.PORT) || 3000,
 
+  // Neon PostgreSQL + Cloudinary
+  DATABASE_URL: process.env.DATABASE_URL || '',
+  CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME || '',
+  CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY || '',
+  CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET || '',
+
   // Auth (same-origin httpOnly cookie, Bearer header also accepted for API clients)
   JWT_SECRET: process.env.JWT_SECRET || 'star-engineering-cms-secret-2026',
   JWT_EXPIRES_IN: '7d',
@@ -29,9 +35,6 @@ const envConfig = {
 
   // Filesystem layout (single monorepo, one process)
   ROOT,
-  DATA_DIR: path.join(ROOT, 'data'),
-  DATA_FILE: path.join(ROOT, 'data', 'cms-db.json'),
-  SEED_FILE: path.join(ROOT, 'data', 'cms-seed-default.json'),
   UPLOADS_DIR: path.join(ROOT, 'public', 'uploads'),
 };
 

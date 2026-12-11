@@ -112,7 +112,7 @@ function CmsDashboardInner({
 
   const [authenticated, setAuthenticated] = useState(Boolean(initialAuthenticated));
   const [loginUsername, setLoginUsername] = useState('star_engineering');
-  const [loginPassword, setLoginPassword] = useState('star_engineering@@@1010');
+  const [loginPassword, setLoginPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(!initialAuthenticated);
 
@@ -675,6 +675,8 @@ function CmsDashboardInner({
                 type="password"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Enter admin password"
+                autoComplete="current-password"
                 required
               />
             </div>
@@ -2661,6 +2663,19 @@ function CmsDashboardInner({
                     onChange={(e) => setSiteSettings({ ...siteSettings, address: e.target.value })}
                   />
                 </div>
+                <div>
+                  <label htmlFor="gs-wh-addr" className="mb-1.5 block text-xs font-bold text-slate-700">
+                    Warehouse &amp; Fabrication Yard Address
+                  </label>
+                  <Input
+                    id="gs-wh-addr"
+                    name="warehouseAddress"
+                    value={siteSettings.warehouseAddress || ''}
+                    onChange={(e) =>
+                      setSiteSettings({ ...siteSettings, warehouseAddress: e.target.value })
+                    }
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-4 border-t border-slate-100 pt-5">
@@ -2859,7 +2874,7 @@ function CmsDashboardInner({
                   Media Library ({mediaList.length} Assets)
                 </h2>
                 <p className="text-sm text-slate-500">
-                  Upload engineering site photos directly to the Express.js server.
+                  Upload engineering site photos to Cloudinary &amp; Neon PostgreSQL.
                 </p>
               </div>
               <label className="inline-flex h-11 items-center gap-2 rounded-full bg-gradient-to-r from-[#0d5c3a] to-[#10b981] px-6 text-sm font-bold text-white shadow-md cursor-pointer">

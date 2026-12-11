@@ -10,11 +10,11 @@ const { HealthRoutes } = require('./app/modules/health/health.routes');
 const { apiLimiter } = require('./app/middleware/rateLimiter');
 const globalErrorHandler = require('./app/middleware/globalErrorHandler');
 const notFound = require('./app/middleware/notFound');
-const { readDb } = require('./lib/db');
+const { prisma } = require('./lib/prisma');
 
 /**
  * Hybrid entry point (one process, one port):
- *   - Express owns  /api/v1/*  (REST API), /api/health and /uploads/*  (user uploaded media)
+ *   - Express owns  /api/v1/*  (Neon Postgres + Cloudinary API), /api/health and static /uploads/*
  *   - Next.js App Router renders everything else (public site + /dashboard)
  */
 const dev = !envConfig.IS_PROD;
@@ -23,7 +23,10 @@ const handleNext = nextApp.getRequestHandler();
 
 nextApp
   .prepare()
-  .then(() => {
+  .then(async () => {
+    await prisma.$connect();
+    console.log('> Connected to Neon PostgreSQL via Prisma');
+
     const app = express();
     app.disable('x-powered-by');
     app.set('trust proxy', 1);
@@ -31,10 +34,10 @@ nextApp
     app.use(cors({ origin: true, credentials: true }));
     app.use(cookieParser());
 
-    // Uploaded media + documents are served straight from public/uploads (runtime-writable).
+    // Static starter assets bundled inside public/uploads
     app.use('/uploads', express.static(envConfig.UPLOADS_DIR, { maxAge: envConfig.IS_PROD ? '7d' : 0 }));
 
-    // Health probes (uptime monitors / Docker / reverse proxy)
+    // Health probes (uptime monitors / Docker / Render / reverse proxy)
     app.use('/health', HealthRoutes);
     app.use('/api/health', HealthRoutes);
 
@@ -49,7 +52,7 @@ nextApp
     app.use('/api', notFound);
     app.use(globalErrorHandler);
 
-    // Dynamic SEO routes (robots.txt + sitemap.xml derived from live CMS pages)
+    // Dynamic SEO routes (robots.txt + sitemap.xml queried from Neon PostgreSQL)
     const getBaseUrl = (req) => {
       const configured = (process.env.NEXT_PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
       if (configured) return configured;
@@ -74,10 +77,11 @@ nextApp
       res.status(200).send(txt);
     });
 
-    app.get('/sitemap.xml', (req, res) => {
+    app.get('/sitemap.xml', async (req, res) => {
       const baseUrl = getBaseUrl(req);
-      const db = readDb();
-      const pages = Object.values(db.pages || {});
+      const pages = await prisma.cmsPage
+        .findMany({ select: { route: true, updatedAt: true } })
+        .catch(() => []);
       const urls = pages
         .filter((p) => p?.route)
         .map((p) => {
@@ -96,19 +100,23 @@ nextApp
     app.all(/.*/, (req, res) => handleNext(req, res));
 
     const server = app.listen(envConfig.PORT, () => {
-      console.log(`> Star Engineering (Express + Next.js) running on http://localhost:${envConfig.PORT}`);
+      console.log(`> Star Engineering (Express + Next.js + Neon Postgres + Cloudinary) running on http://localhost:${envConfig.PORT}`);
       console.log(`> API: http://localhost:${envConfig.PORT}/api/v1  |  Dashboard: http://localhost:${envConfig.PORT}/dashboard`);
     });
 
-    const shutdown = (signal) => {
+    const shutdown = async (signal) => {
       console.log(`\n${signal} received. Shutting down gracefully...`);
-      server.close(() => process.exit(0));
+      server.close(async () => {
+        await prisma.$disconnect().catch(() => {});
+        process.exit(0);
+      });
       setTimeout(() => process.exit(1), 10000).unref();
     };
     process.on('SIGTERM', () => shutdown('SIGTERM'));
     process.on('SIGINT', () => shutdown('SIGINT'));
   })
-  .catch((err) => {
+  .catch(async (err) => {
+    await prisma.$disconnect().catch(() => {});
     console.error('Error starting server', err);
     process.exit(1);
   });
