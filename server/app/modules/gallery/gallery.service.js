@@ -66,6 +66,56 @@ async function createGalleryItem(body) {
   return { item: newItem, items };
 }
 
+/** Updates an existing gallery item by id and syncs the gallery page settings. */
+async function updateGalleryItem(id, body) {
+  const existing = await prisma.galleryItem.findUnique({ where: { id } });
+  if (!existing) {
+    throw new AppError(404, 'Gallery photo not found');
+  }
+
+  const { title, desc, cat, tag, img } = body || {};
+  const nextTitle = title !== undefined ? String(title).trim() : existing.title;
+  const nextImg = img !== undefined ? String(img).trim() : existing.img;
+
+  if (!nextTitle) {
+    throw new AppError(400, 'Gallery photo title is required');
+  }
+  if (!nextImg) {
+    throw new AppError(400, 'Please upload or select a gallery image');
+  }
+
+  const categoryLabels = {
+    civil: 'Civil & RCC',
+    hvac: 'HVAC Cleanrooms',
+    panels: 'Sandwich Panels',
+    glass: 'Aluminium & Glass',
+  };
+  const nextCat =
+    cat !== undefined && ['civil', 'hvac', 'panels', 'glass'].includes(cat)
+      ? cat
+      : existing.cat;
+  const nextTag =
+    tag !== undefined
+      ? String(tag).trim() || categoryLabels[nextCat] || existing.tag
+      : existing.tag;
+  const nextDesc = desc !== undefined ? String(desc).trim() : existing.desc;
+
+  const updatedItem = await prisma.galleryItem.update({
+    where: { id },
+    data: {
+      title: nextTitle,
+      cat: nextCat,
+      tag: nextTag,
+      desc: nextDesc,
+      img: nextImg,
+    },
+  });
+
+  const { items } = await getGalleryItems();
+  await syncGalleryPageItems(items);
+  return { item: updatedItem, items };
+}
+
 /** Deletes a gallery item by id and syncs the gallery page settings. */
 async function deleteGalleryItem(id) {
   const existing = await prisma.galleryItem.findUnique({ where: { id } });
@@ -78,6 +128,6 @@ async function deleteGalleryItem(id) {
   return { items };
 }
 
-const GalleryService = { getGalleryItems, createGalleryItem, deleteGalleryItem };
+const GalleryService = { getGalleryItems, createGalleryItem, updateGalleryItem, deleteGalleryItem };
 
 module.exports = { GalleryService };

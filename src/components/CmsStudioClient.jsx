@@ -31,6 +31,8 @@ import {
   ShieldCheck,
   FileText,
   Download,
+  Pencil,
+  Search,
 } from 'lucide-react';
 import PageRenderer from '@/components/PageRenderer';
 import { Button } from '@/components/ui/button';
@@ -44,8 +46,10 @@ import {
   resetPageAction,
   saveSiteSettingsAction,
   createServiceAction,
+  updateServiceAction,
   deleteServiceAction,
   createGalleryItemAction,
+  updateGalleryItemAction,
   deleteGalleryItemAction,
   createProjectAction,
   deleteProjectAction,
@@ -181,6 +185,15 @@ function CmsDashboardInner({
     desc: '',
     img: '',
   });
+  const [editingGalleryId, setEditingGalleryId] = useState(null);
+  const [showGalleryForm, setShowGalleryForm] = useState(false);
+  const [gallerySearch, setGallerySearch] = useState('');
+  const [galleryCategoryFilter, setGalleryCategoryFilter] = useState('all');
+
+  const [editingServiceSlug, setEditingServiceSlug] = useState(null);
+  const [editingServiceIsCore, setEditingServiceIsCore] = useState(false);
+  const [showServiceForm, setShowServiceForm] = useState(false);
+  const [serviceSearch, setServiceSearch] = useState('');
 
   const [mediaModalField, setMediaModalField] = useState(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
@@ -493,39 +506,111 @@ function CmsDashboardInner({
     }
   };
 
-  const handleCreateService = async (e) => {
+  const resetServiceForm = () => {
+    setEditingServiceSlug(null);
+    setEditingServiceIsCore(false);
+    setShowServiceForm(false);
+    setNewService({
+      title: '',
+      slug: '',
+      slugTouched: false,
+      badge: '',
+      desc: '',
+      img: '',
+      accentColor: '#0d5c3a',
+      waUrl: '',
+      cap1Title: '',
+      cap1Desc: '',
+      cap2Title: '',
+      cap2Desc: '',
+      cap3Title: '',
+      cap3Desc: '',
+    });
+  };
+
+  const openAddServiceForm = () => {
+    setEditingServiceSlug(null);
+    setEditingServiceIsCore(false);
+    setNewService({
+      title: '',
+      slug: '',
+      slugTouched: false,
+      badge: '',
+      desc: '',
+      img: '',
+      accentColor: '#0d5c3a',
+      waUrl: '',
+      cap1Title: '',
+      cap1Desc: '',
+      cap2Title: '',
+      cap2Desc: '',
+      cap3Title: '',
+      cap3Desc: '',
+    });
+    setShowServiceForm(true);
+  };
+
+  const startEditService = (srv) => {
+    setEditingServiceSlug(srv.slug);
+    setEditingServiceIsCore(Boolean(srv.isCore));
+    setNewService({
+      title: srv.title || '',
+      slug: srv.slug || '',
+      slugTouched: true,
+      badge: srv.badge || '',
+      desc: srv.desc || '',
+      img: srv.img || '',
+      accentColor: srv.accentColor || '#0d5c3a',
+      waUrl: srv.waUrl || 'https://wa.me/+8801406080220',
+      cap1Title: '',
+      cap1Desc: '',
+      cap2Title: '',
+      cap2Desc: '',
+      cap3Title: '',
+      cap3Desc: '',
+    });
+    setShowServiceForm(true);
+    setTimeout(() => {
+      document.getElementById('cms-service-form-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
+  const handleSaveService = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await createServiceAction(newService);
-      if (!res.success) throw new Error(res.message || 'Failed to publish service');
+      const isEditing = Boolean(editingServiceSlug);
+      const res = isEditing
+        ? await updateServiceAction(editingServiceSlug, {
+            title: newService.title,
+            badge: newService.badge,
+            desc: newService.desc,
+            img: newService.img,
+            accentColor: newService.accentColor,
+            waUrl: newService.waUrl,
+          })
+        : await createServiceAction(newService);
 
-      setServicesData((prev) => ({
-        ...prev,
-        customServices: res.data?.customServices || [],
-      }));
+      if (!res.success) {
+        throw new Error(res.message || (isEditing ? 'Failed to update service' : 'Failed to publish service'));
+      }
+
+      if (res.data?.coreServices || res.data?.customServices) {
+        setServicesData((prev) => ({
+          coreServices: res.data?.coreServices || prev.coreServices,
+          customServices: res.data?.customServices || prev.customServices,
+        }));
+      } else {
+        const srvRes = await apiFetch('/services');
+        if (srvRes.data) setServicesData(srvRes.data);
+      }
 
       const [pRes, sRes] = await Promise.all([apiFetch('/pages'), apiFetch('/site')]);
       if (pRes.data) setPagesList(pRes.data);
       if (sRes.data) setSiteSettings(sRes.data);
 
-      setNewService({
-        title: '',
-        slug: '',
-        slugTouched: false,
-        badge: '',
-        desc: '',
-        img: '',
-        accentColor: '#0d5c3a',
-        waUrl: '',
-        cap1Title: '',
-        cap1Desc: '',
-        cap2Title: '',
-        cap2Desc: '',
-        cap3Title: '',
-        cap3Desc: '',
-      });
-      showToast(res.message || 'New engineering service published!');
+      resetServiceForm();
+      showToast(res.message || (isEditing ? 'Service updated in database!' : 'New engineering service published!'));
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -533,7 +618,10 @@ function CmsDashboardInner({
     }
   };
 
-  const handleDeleteService = async (slug) => {
+  const handleDeleteService = async (slug, title) => {
+    if (typeof window !== 'undefined' && !window.confirm(`Delete service "${title || slug}"? This will also remove its detail page and menu link.`)) {
+      return;
+    }
     setSaving(true);
     try {
       const res = await deleteServiceAction(slug);
@@ -542,6 +630,7 @@ function CmsDashboardInner({
         ...prev,
         customServices: res.data?.customServices || [],
       }));
+      if (editingServiceSlug === slug) resetServiceForm();
       const [pRes, sRes] = await Promise.all([apiFetch('/pages'), apiFetch('/site')]);
       if (pRes.data) setPagesList(pRes.data);
       if (sRes.data) setSiteSettings(sRes.data);
@@ -553,26 +642,69 @@ function CmsDashboardInner({
     }
   };
 
-  const handleCreateGalleryItem = async (e) => {
+  const resetGalleryForm = () => {
+    setEditingGalleryId(null);
+    setShowGalleryForm(false);
+    setNewGallery({
+      title: '',
+      cat: 'civil',
+      tag: 'Civil & RCC',
+      desc: '',
+      img: '',
+    });
+  };
+
+  const openAddGalleryForm = () => {
+    setEditingGalleryId(null);
+    setNewGallery({
+      title: '',
+      cat: 'civil',
+      tag: 'Civil & RCC',
+      desc: '',
+      img: '',
+    });
+    setShowGalleryForm(true);
+  };
+
+  const startEditGalleryItem = (gItem) => {
+    setEditingGalleryId(gItem.id);
+    setNewGallery({
+      title: gItem.title || '',
+      cat: gItem.cat || 'civil',
+      tag: gItem.tag || 'Civil & RCC',
+      desc: gItem.desc || '',
+      img: gItem.img || '',
+    });
+    setShowGalleryForm(true);
+    setTimeout(() => {
+      document.getElementById('cms-gallery-form-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
+  const handleSaveGalleryItem = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await createGalleryItemAction(newGallery);
-      if (!res.success) throw new Error(res.message || 'Failed to add gallery photo');
+      const isEditing = Boolean(editingGalleryId);
+      const res = isEditing
+        ? await updateGalleryItemAction(editingGalleryId, newGallery)
+        : await createGalleryItemAction(newGallery);
+
+      if (!res.success) {
+        throw new Error(res.message || (isEditing ? 'Failed to update gallery photo' : 'Failed to add gallery photo'));
+      }
 
       setGalleryItems(res.data?.items || []);
       if (selectedSlug === 'gallery') {
         const gPage = await apiFetch('/pages/gallery');
         if (gPage.data) setCurrentPage(gPage.data);
       }
-      setNewGallery({
-        title: '',
-        cat: 'civil',
-        tag: 'Civil & RCC',
-        desc: '',
-        img: '',
-      });
-      showToast(`Added "${res.data.item.title}" to Live Gallery!`);
+      resetGalleryForm();
+      showToast(
+        isEditing
+          ? `Updated "${res.data?.item?.title || 'gallery photo'}" in Neon PostgreSQL!`
+          : `Added "${res.data?.item?.title || 'gallery photo'}" to Live Gallery!`
+      );
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -580,12 +712,16 @@ function CmsDashboardInner({
     }
   };
 
-  const handleDeleteGalleryItem = async (id) => {
+  const handleDeleteGalleryItem = async (id, title) => {
+    if (typeof window !== 'undefined' && !window.confirm(`Delete gallery photo "${title || id}" from the database?`)) {
+      return;
+    }
     setSaving(true);
     try {
       const res = await deleteGalleryItemAction(id);
       if (!res.success) throw new Error(res.message || 'Failed to remove gallery photo');
       setGalleryItems(res.data?.items || []);
+      if (editingGalleryId === id) resetGalleryForm();
       if (selectedSlug === 'gallery') {
         const gPage = await apiFetch('/pages/gallery');
         if (gPage.data) setCurrentPage(gPage.data);
@@ -1465,379 +1601,601 @@ function CmsDashboardInner({
         </div>
       )}
 
-      {/* TAB: SERVICES MANAGER (ADD & MANAGE ENGINEERING SERVICES) */}
-      {activeTab === 'services' && (
-        <div className="mx-auto w-full max-w-6xl p-6 sm:p-10">
-          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-            {/* Left: Create New Service Form */}
-            <Card className="p-6 sm:p-8 lg:col-span-6">
-              <div className="mb-5 border-b border-slate-100 pb-4">
+      {/* TAB: SERVICES MANAGER (TABLE + ADD / EDIT / DELETE ENGINEERING SERVICES) */}
+      {activeTab === 'services' && (() => {
+        const allServices = [
+          ...(servicesData.coreServices || []),
+          ...(servicesData.customServices || []),
+        ];
+        const filteredServices = allServices.filter((srv) => {
+          const q = serviceSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            (srv.title || '').toLowerCase().includes(q) ||
+            (srv.badge || '').toLowerCase().includes(q) ||
+            (srv.slug || '').toLowerCase().includes(q) ||
+            (srv.desc || '').toLowerCase().includes(q)
+          );
+        });
+
+        return (
+          <div className="mx-auto w-full max-w-7xl space-y-6 p-6 sm:p-10">
+            {/* Top Bar */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
                 <Badge variant="emerald" className="mb-2">
-                  Auto-Creates Card + Detail Page + Navbar Link
+                  Neon PostgreSQL • Full Service CRUD
                 </Badge>
-                <h2
-                  id="cms-add-service-title"
-                  className="font-serif text-3xl font-bold text-[#082117]"
-                >
-                  Add New Engineering Service
+                <h2 className="font-serif text-3xl font-bold text-[#082117]">
+                  Engineering Services ({allServices.length})
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  Publishes a new division card on <code>/services</code>, generates a full 6-section detail page at{' '}
-                  <code>/services/&lt;slug&gt;</code>, and adds it to the Navbar &amp; Footer automatically.
+                  Add, edit, update, or remove engineering divisions directly in the database. Updates sync to{' '}
+                  <code>/services</code>, detail pages, and the navigation menu.
                 </p>
               </div>
-
-              <form
-                method="POST"
-                action={`${API_V1}/services`}
-                aria-labelledby="cms-add-service-title"
-                onSubmit={handleCreateService}
-                className="space-y-4"
-              >
-                <div>
-                  <label htmlFor="srv-title" className="mb-1 block text-xs font-bold text-slate-800">
-                    Service Title <span aria-hidden="true">*</span>
-                  </label>
-                  <Input
-                    id="srv-title"
-                    name="title"
-                    required
-                    value={newService.title}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNewService((prev) => ({
-                        ...prev,
-                        title: val,
-                        slug: prev.slugTouched ? prev.slug : slugifyClient(val),
-                      }));
-                    }}
-                    placeholder="e.g. Fire Protection & MEP Systems"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="srv-slug" className="mb-1 block text-xs font-bold text-slate-800">
-                      URL Slug (lowercase-dashes) <span aria-hidden="true">*</span>
-                    </label>
-                    <Input
-                      id="srv-slug"
-                      name="slug"
-                      required
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      aria-describedby="srv-slug-help"
-                      value={newService.slug}
-                      onChange={(e) =>
-                        setNewService((prev) => ({
-                          ...prev,
-                          slug: slugifyClient(e.target.value),
-                          slugTouched: true,
-                        }))
-                      }
-                      placeholder="fire-protection-mep"
-                      className="font-mono text-xs"
-                    />
-                    <span id="srv-slug-help" className="mt-1 block font-mono text-[11px] text-emerald-700">
-                      /services/{newService.slug || 'your-service-slug'}
-                    </span>
-                  </div>
-
-                  <div>
-                    <label htmlFor="srv-badge" className="mb-1 block text-xs font-bold text-slate-800">
-                      Division Short Badge
-                    </label>
-                    <Input
-                      id="srv-badge"
-                      name="badge"
-                      value={newService.badge}
-                      onChange={(e) => setNewService((prev) => ({ ...prev, badge: e.target.value }))}
-                      placeholder="e.g. Fire & MEP"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="srv-img" className="mb-1 block text-xs font-bold text-slate-800">
-                    Service Cover Photo
-                  </label>
-                  {newService.img && (
-                    <div className="mb-2.5 h-32 overflow-hidden rounded-2xl bg-[#082117]">
-                      <img
-                        src={newService.img}
-                        alt="Service preview"
-                        className="block h-full w-full object-cover"
-                      />
-                    </div>
-                  )}
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="sm"
-                      onClick={() => setMediaModalField({ type: 'newServiceImg' })}
-                      className="shrink-0"
-                    >
-                      <Upload className="size-3.5" />
-                      <span>Choose / Upload Photo</span>
-                    </Button>
-                    <Input
-                      id="srv-img"
-                      name="img"
-                      autoCorrect="off"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      value={newService.img}
-                      onChange={(e) => setNewService((prev) => ({ ...prev, img: e.target.value }))}
-                      placeholder="/uploads/... (optional)"
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="srv-desc" className="mb-1 block text-xs font-bold text-slate-800">
-                    Service Overview Summary <span aria-hidden="true">*</span>
-                  </label>
-                  <Textarea
-                    id="srv-desc"
-                    name="desc"
-                    required
-                    rows={3}
-                    value={newService.desc}
-                    onChange={(e) => setNewService((prev) => ({ ...prev, desc: e.target.value }))}
-                    placeholder="Describe scope, engineering standards, and turnkey deliverables..."
-                  />
-                </div>
-
-                <fieldset className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
-                  <legend className="px-1.5 text-xs font-bold text-slate-800">
-                    Primary Button Accent Color
-                  </legend>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <input
-                      id="srv-accent"
-                      name="accentColor"
-                      type="color"
-                      aria-label="Custom hex color"
-                      value={newService.accentColor}
-                      onChange={(e) =>
-                        setNewService((prev) => ({ ...prev, accentColor: e.target.value }))
-                      }
-                      className="h-8 w-10 cursor-pointer rounded-lg border border-slate-300 bg-white p-0.5"
-                    />
-                    {BRAND_SWATCHES.filter((sw) => sw !== '#ffffff').map((sw) => (
-                      <button
-                        key={sw}
-                        type="button"
-                        onClick={() => setNewService((prev) => ({ ...prev, accentColor: sw }))}
-                        style={{ backgroundColor: sw }}
-                        title={sw}
-                        className={cn(
-                          'size-7 rounded-lg border cursor-pointer',
-                          newService.accentColor === sw
-                            ? 'ring-2 ring-slate-900 border-white'
-                            : 'border-slate-300'
-                        )}
-                      />
-                    ))}
-                  </div>
-                </fieldset>
-
-                <fieldset className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5">
-                  <legend className="px-1.5 text-xs font-bold text-slate-800">
-                    Optional Key Sub-Capabilities (Editable Later in Pages Studio)
-                  </legend>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <div>
-                      <label htmlFor="srv-cap1" className="mb-1 block text-[11px] font-semibold text-slate-700">
-                        Capability 1 Title
-                      </label>
-                      <Input
-                        id="srv-cap1"
-                        name="cap1Title"
-                        value={newService.cap1Title}
-                        onChange={(e) =>
-                          setNewService((prev) => ({ ...prev, cap1Title: e.target.value }))
-                        }
-                        placeholder="e.g. Design & BOQ"
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="srv-cap2" className="mb-1 block text-[11px] font-semibold text-slate-700">
-                        Capability 2 Title
-                      </label>
-                      <Input
-                        id="srv-cap2"
-                        name="cap2Title"
-                        value={newService.cap2Title}
-                        onChange={(e) =>
-                          setNewService((prev) => ({ ...prev, cap2Title: e.target.value }))
-                        }
-                        placeholder="e.g. Turnkey Supply"
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="srv-cap3" className="mb-1 block text-[11px] font-semibold text-slate-700">
-                        Capability 3 Title
-                      </label>
-                      <Input
-                        id="srv-cap3"
-                        name="cap3Title"
-                        value={newService.cap3Title}
-                        onChange={(e) =>
-                          setNewService((prev) => ({ ...prev, cap3Title: e.target.value }))
-                        }
-                        placeholder="e.g. QA & Handover"
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                  </div>
-                </fieldset>
-
-                <Button
-                  type="submit"
-                  variant="emerald"
-                  size="lg"
-                  disabled={saving}
-                  className="w-full"
-                >
-                  <PlusCircle className="size-4" />
-                  <span>{saving ? 'Publishing Service...' : 'Publish New Service & Detail Page'}</span>
-                </Button>
-              </form>
-            </Card>
-
-            {/* Right: Existing Core & Custom Services List */}
-            <Card className="p-6 sm:p-8 lg:col-span-6">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <h3 className="font-serif text-2xl font-bold text-[#082117]">
-                    Active Engineering Services
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Click &ldquo;Edit Detail Page&rdquo; on any service to customize all 6 sections visually.
-                  </p>
-                </div>
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Link
                   href="/services"
                   target="_blank"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-[#0d5c3a] no-underline hover:bg-emerald-50"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-[#0d5c3a] no-underline hover:bg-emerald-50"
                 >
                   <span>View /services</span>
-                  <ExternalLink className="size-3" />
+                  <ExternalLink className="size-3.5" />
                 </Link>
+                <Button
+                  type="button"
+                  variant="emerald"
+                  onClick={() => (showServiceForm && !editingServiceSlug ? resetServiceForm() : openAddServiceForm())}
+                >
+                  <PlusCircle className="size-4" />
+                  <span>{showServiceForm && !editingServiceSlug ? 'Close Form' : 'Add New Service'}</span>
+                </Button>
               </div>
+            </div>
 
-              <div className="space-y-3">
-                {[...(servicesData.customServices || []), ...(servicesData.coreServices || [])].map(
-                  (srv) => (
-                    <div
-                      key={srv.slug}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4"
+            {/* Add / Edit Service Panel */}
+            {showServiceForm && (
+              <Card id="cms-service-form-card" className="border-emerald-200 bg-white p-6 sm:p-8 shadow-md">
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <Badge variant={editingServiceSlug ? 'secondary' : 'emerald'} className="mb-2">
+                      {editingServiceSlug
+                        ? editingServiceIsCore
+                          ? 'Editing Core Flagship Division'
+                          : 'Editing Custom Service'
+                        : 'Auto-Creates Card + Detail Page + Navbar Link'}
+                    </Badge>
+                    <h3
+                      id="cms-add-service-title"
+                      className="font-serif text-2xl font-bold text-[#082117]"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-sm text-[#082117]">{srv.title}</span>
-                          <Badge variant={srv.isCore ? 'secondary' : 'emerald'} className="text-[10px]">
-                            {srv.isCore ? 'Core Division' : 'Custom Service'}
-                          </Badge>
-                        </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-slate-500">{srv.route}</div>
-                      </div>
+                      {editingServiceSlug ? `Edit Service: ${newService.title || editingServiceSlug}` : 'Add New Engineering Service'}
+                    </h3>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={resetServiceForm}>
+                    <X className="size-3.5" />
+                    <span>Cancel</span>
+                  </Button>
+                </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
+                <form
+                  aria-labelledby="cms-add-service-title"
+                  onSubmit={handleSaveService}
+                  className="space-y-4"
+                >
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                      <label htmlFor="srv-title" className="mb-1 block text-xs font-bold text-slate-800">
+                        Service Title <span aria-hidden="true">*</span>
+                      </label>
+                      <Input
+                        id="srv-title"
+                        name="title"
+                        required
+                        value={newService.title}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setNewService((prev) => ({
+                            ...prev,
+                            title: val,
+                            slug: editingServiceSlug || prev.slugTouched ? prev.slug : slugifyClient(val),
+                          }));
+                        }}
+                        placeholder="e.g. Fire Protection & MEP Systems"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="srv-badge" className="mb-1 block text-xs font-bold text-slate-800">
+                        Division Short Badge
+                      </label>
+                      <Input
+                        id="srv-badge"
+                        name="badge"
+                        value={newService.badge}
+                        onChange={(e) => setNewService((prev) => ({ ...prev, badge: e.target.value }))}
+                        placeholder="e.g. Fire & MEP"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                      <label htmlFor="srv-slug" className="mb-1 block text-xs font-bold text-slate-800">
+                        URL Slug (lowercase-dashes) <span aria-hidden="true">*</span>
+                      </label>
+                      <Input
+                        id="srv-slug"
+                        name="slug"
+                        required
+                        disabled={Boolean(editingServiceSlug)}
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        aria-describedby="srv-slug-help"
+                        value={newService.slug}
+                        onChange={(e) =>
+                          setNewService((prev) => ({
+                            ...prev,
+                            slug: slugifyClient(e.target.value),
+                            slugTouched: true,
+                          }))
+                        }
+                        placeholder="fire-protection-mep"
+                        className="font-mono text-xs disabled:bg-slate-100 disabled:text-slate-500"
+                      />
+                      <span id="srv-slug-help" className="mt-1 block font-mono text-[11px] text-emerald-700">
+                        /services/{newService.slug || 'your-service-slug'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <label htmlFor="srv-wa" className="mb-1 block text-xs font-bold text-slate-800">
+                        WhatsApp Inquiry URL
+                      </label>
+                      <Input
+                        id="srv-wa"
+                        name="waUrl"
+                        value={newService.waUrl}
+                        onChange={(e) => setNewService((prev) => ({ ...prev, waUrl: e.target.value }))}
+                        placeholder="https://wa.me/+8801406080220"
+                        className="text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                      <label htmlFor="srv-img" className="mb-1 block text-xs font-bold text-slate-800">
+                        Service Cover Photo
+                      </label>
+                      {newService.img && (
+                        <div className="mb-2.5 h-32 overflow-hidden rounded-2xl bg-[#082117]">
+                          <img
+                            src={newService.img}
+                            alt="Service preview"
+                            className="block h-full w-full object-cover"
+                          />
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <Button
                           type="button"
-                          onClick={() => {
-                            setSelectedSlug(srv.slug);
-                            setActiveTab('pages');
-                          }}
-                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:border-emerald-500 cursor-pointer"
+                          variant="default"
+                          size="sm"
+                          onClick={() => setMediaModalField({ type: 'newServiceImg' })}
+                          className="shrink-0"
                         >
-                          <Sliders className="size-3 text-[#0d5c3a]" />
-                          <span>Edit Detail Page</span>
-                        </button>
-                        <Link
-                          href={srv.route}
-                          target="_blank"
-                          className="inline-flex items-center gap-1 rounded-xl bg-[#082117] px-3 py-1.5 text-xs font-bold text-white no-underline hover:bg-[#0d5c3a]"
-                        >
-                          <span>Open</span>
-                          <ExternalLink className="size-3" />
-                        </Link>
-                        {!srv.isCore && (
-                          <Button
-                            type="button"
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => handleDeleteService(srv.slug)}
-                            disabled={saving}
-                            title="Delete custom service"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        )}
+                          <Upload className="size-3.5" />
+                          <span>Choose / Upload Photo</span>
+                        </Button>
+                        <Input
+                          id="srv-img"
+                          name="img"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          value={newService.img}
+                          onChange={(e) => setNewService((prev) => ({ ...prev, img: e.target.value }))}
+                          placeholder="/uploads/... or Cloudinary URL"
+                          className="h-9 text-xs"
+                        />
                       </div>
                     </div>
-                  )
-                )}
+
+                    <div>
+                      <label htmlFor="srv-desc" className="mb-1 block text-xs font-bold text-slate-800">
+                        Service Overview Summary <span aria-hidden="true">*</span>
+                      </label>
+                      <Textarea
+                        id="srv-desc"
+                        name="desc"
+                        required
+                        rows={5}
+                        value={newService.desc}
+                        onChange={(e) => setNewService((prev) => ({ ...prev, desc: e.target.value }))}
+                        placeholder="Describe scope, engineering standards, and turnkey deliverables..."
+                      />
+                    </div>
+                  </div>
+
+                  <fieldset className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                    <legend className="px-1.5 text-xs font-bold text-slate-800">
+                      Primary Button Accent Color
+                    </legend>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <input
+                        id="srv-accent"
+                        name="accentColor"
+                        type="color"
+                        aria-label="Custom hex color"
+                        value={newService.accentColor}
+                        onChange={(e) =>
+                          setNewService((prev) => ({ ...prev, accentColor: e.target.value }))
+                        }
+                        className="h-8 w-10 cursor-pointer rounded-lg border border-slate-300 bg-white p-0.5"
+                      />
+                      {BRAND_SWATCHES.filter((sw) => sw !== '#ffffff').map((sw) => (
+                        <button
+                          key={sw}
+                          type="button"
+                          onClick={() => setNewService((prev) => ({ ...prev, accentColor: sw }))}
+                          style={{ backgroundColor: sw }}
+                          title={sw}
+                          className={cn(
+                            'size-7 rounded-lg border cursor-pointer',
+                            newService.accentColor === sw
+                              ? 'ring-2 ring-slate-900 border-white'
+                              : 'border-slate-300'
+                          )}
+                        />
+                      ))}
+                    </div>
+                  </fieldset>
+
+                  {!editingServiceSlug && (
+                    <fieldset className="space-y-2.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3.5">
+                      <legend className="px-1.5 text-xs font-bold text-slate-800">
+                        Optional Key Sub-Capabilities (Editable Later in Pages Studio)
+                      </legend>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <div>
+                          <label htmlFor="srv-cap1" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                            Capability 1 Title
+                          </label>
+                          <Input
+                            id="srv-cap1"
+                            name="cap1Title"
+                            value={newService.cap1Title}
+                            onChange={(e) =>
+                              setNewService((prev) => ({ ...prev, cap1Title: e.target.value }))
+                            }
+                            placeholder="e.g. Design & BOQ"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="srv-cap2" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                            Capability 2 Title
+                          </label>
+                          <Input
+                            id="srv-cap2"
+                            name="cap2Title"
+                            value={newService.cap2Title}
+                            onChange={(e) =>
+                              setNewService((prev) => ({ ...prev, cap2Title: e.target.value }))
+                            }
+                            placeholder="e.g. Turnkey Supply"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="srv-cap3" className="mb-1 block text-[11px] font-semibold text-slate-700">
+                            Capability 3 Title
+                          </label>
+                          <Input
+                            id="srv-cap3"
+                            name="cap3Title"
+                            value={newService.cap3Title}
+                            onChange={(e) =>
+                              setNewService((prev) => ({ ...prev, cap3Title: e.target.value }))
+                            }
+                            placeholder="e.g. QA & Handover"
+                            className="h-9 text-xs"
+                          />
+                        </div>
+                      </div>
+                    </fieldset>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+                    <Button type="button" variant="outline" onClick={resetServiceForm}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" variant="emerald" disabled={saving}>
+                      {editingServiceSlug ? <Save className="size-4" /> : <PlusCircle className="size-4" />}
+                      <span>
+                        {saving
+                          ? editingServiceSlug
+                            ? 'Updating Service...'
+                            : 'Publishing Service...'
+                          : editingServiceSlug
+                            ? 'Save Service Changes'
+                            : 'Publish New Service & Detail Page'}
+                      </span>
+                    </Button>
+                  </div>
+                </form>
+              </Card>
+            )}
+
+            {/* Services Data Table */}
+            <Card className="p-5 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="relative w-full max-w-sm">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    type="search"
+                    value={serviceSearch}
+                    onChange={(e) => setServiceSearch(e.target.value)}
+                    placeholder="Search services by title, badge, or slug..."
+                    className="h-9 pl-9 text-xs"
+                  />
+                </div>
+                <span className="text-xs font-medium text-slate-500">
+                  Showing {filteredServices.length} of {allServices.length} services
+                </span>
+              </div>
+
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="cms-services-table-caption"
+                className="cms-table-wrapper sec-light-scroll"
+              >
+                <table
+                  className="cms-responsive-table"
+                  style={{
+                    '--col-2': '"Type & Badge"',
+                    '--col-3': '"Route & Overview"',
+                    '--col-4': '"Actions"',
+                  }}
+                >
+                  <caption id="cms-services-table-caption">
+                    Active Star Engineering Services Directory
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Service</th>
+                      <th scope="col">Type &amp; Badge</th>
+                      <th scope="col">Route &amp; Overview</th>
+                      <th scope="col" className="text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredServices.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-10 text-center text-sm text-slate-500">
+                          No services match your search.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredServices.map((srv) => (
+                        <tr
+                          key={srv.slug}
+                          className={editingServiceSlug === srv.slug ? 'bg-emerald-50/50' : ''}
+                        >
+                          <th scope="row" className="min-w-[230px]">
+                            <div className="flex items-center gap-3">
+                              <div className="h-12 w-16 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-[#082117]">
+                                {srv.img ? (
+                                  <img
+                                    src={srv.img}
+                                    alt={srv.title}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-emerald-400">
+                                    <Briefcase className="size-4" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className="inline-block size-2.5 shrink-0 rounded-full border border-slate-200"
+                                    style={{ backgroundColor: srv.accentColor || '#0d5c3a' }}
+                                    title={`Accent: ${srv.accentColor || '#0d5c3a'}`}
+                                  />
+                                  <span className="font-serif text-sm font-bold text-[#082117]">
+                                    {srv.title}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </th>
+
+                          <td className="whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-1.5">
+                              <Badge variant={srv.isCore ? 'secondary' : 'emerald'} className="text-[10px]">
+                                {srv.isCore ? 'Core Division' : 'Custom Service'}
+                              </Badge>
+                              <span className="text-xs font-medium text-slate-600">
+                                {srv.badge || 'Specialized Division'}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="max-w-md">
+                            <div className="font-mono text-[11px] font-semibold text-emerald-700">
+                              {srv.route}
+                            </div>
+                            {srv.desc && (
+                              <p className="mt-1 line-clamp-2 text-xs text-slate-600 m-0">
+                                {srv.desc}
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="whitespace-nowrap">
+                            <div className="flex flex-wrap items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => startEditService(srv)}
+                                disabled={saving}
+                                className="h-8 px-2.5 text-xs"
+                              >
+                                <Pencil className="size-3.5 text-[#0d5c3a]" />
+                                <span>Edit</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedSlug(srv.slug);
+                                  setActiveTab('pages');
+                                }}
+                                className="h-8 px-2.5 text-xs"
+                                title="Edit all 6 sections of this service detail page"
+                              >
+                                <Sliders className="size-3.5 text-slate-600" />
+                                <span>Sections</span>
+                              </Button>
+                              <Link
+                                href={srv.route}
+                                target="_blank"
+                                className="inline-flex h-8 items-center gap-1 rounded-xl bg-[#082117] px-2.5 text-xs font-bold text-white no-underline hover:bg-[#0d5c3a]"
+                                title="Open live service page"
+                              >
+                                <ExternalLink className="size-3" />
+                              </Link>
+                              {!srv.isCore && (
+                                <Button
+                                  type="button"
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => handleDeleteService(srv.slug, srv.title)}
+                                  disabled={saving}
+                                  className="h-8 px-2.5 text-xs"
+                                  title="Delete custom service"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </Card>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      {/* TAB: GALLERY MANAGER (ADD & REMOVE SITE GALLERY PHOTOS) */}
-      {activeTab === 'gallery' && (
-        <div className="mx-auto w-full max-w-6xl p-6 sm:p-10">
-          <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-            {/* Left: Add New Gallery Photo Form */}
-            <Card className="p-6 sm:p-8 lg:col-span-5">
-              <div className="mb-5 border-b border-slate-100 pb-4">
+      {/* TAB: GALLERY MANAGER (TABLE + ADD / EDIT / DELETE SITE GALLERY PHOTOS) */}
+      {activeTab === 'gallery' && (() => {
+        const filteredGallery = galleryItems.filter((gItem) => {
+          const matchesCat =
+            galleryCategoryFilter === 'all' || gItem.cat === galleryCategoryFilter;
+          const q = gallerySearch.trim().toLowerCase();
+          const matchesSearch =
+            !q ||
+            (gItem.title || '').toLowerCase().includes(q) ||
+            (gItem.tag || '').toLowerCase().includes(q) ||
+            (gItem.desc || '').toLowerCase().includes(q) ||
+            (gItem.cat || '').toLowerCase().includes(q);
+          return matchesCat && matchesSearch;
+        });
+
+        return (
+          <div className="mx-auto w-full max-w-7xl space-y-6 p-6 sm:p-10">
+            {/* Top Bar */}
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
                 <Badge variant="emerald" className="mb-2">
-                  Live Filter &amp; Lightbox Sync
+                  Neon PostgreSQL • Live /gallery Sync
                 </Badge>
-                <h2
-                  id="cms-add-gallery-title"
-                  className="font-serif text-3xl font-bold text-[#082117]"
-                >
-                  Add New Gallery Photo
+                <h2 className="font-serif text-3xl font-bold text-[#082117]">
+                  Gallery Manager ({galleryItems.length})
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                  Upload a site photograph from your computer or choose from the Media Library to publish directly onto{' '}
+                  Add, edit, update, or remove site photographs directly in Neon PostgreSQL. Changes reflect immediately on{' '}
                   <code>/gallery</code>.
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Link
+                  href="/gallery"
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-[#0d5c3a] no-underline hover:bg-emerald-50"
+                >
+                  <span>View /gallery</span>
+                  <ExternalLink className="size-3.5" />
+                </Link>
+                <Button
+                  type="button"
+                  variant="emerald"
+                  onClick={() => (showGalleryForm && !editingGalleryId ? resetGalleryForm() : openAddGalleryForm())}
+                >
+                  <PlusCircle className="size-4" />
+                  <span>{showGalleryForm && !editingGalleryId ? 'Close Form' : 'Add Gallery Photo'}</span>
+                </Button>
+              </div>
+            </div>
 
-              <form
-                method="POST"
-                action={`${API_V1}/gallery`}
-                aria-labelledby="cms-add-gallery-title"
-                onSubmit={handleCreateGalleryItem}
-                className="space-y-4"
-              >
-                <div>
-                  <label htmlFor="gal-img" className="mb-1 block text-xs font-bold text-slate-800">
-                    Photograph <span aria-hidden="true">*</span>
-                  </label>
-                  {newGallery.img ? (
-                    <div className="mb-2.5 h-40 overflow-hidden rounded-2xl bg-[#082117]">
-                      <img
-                        src={newGallery.img}
-                        alt="New gallery preview"
-                        className="block h-full w-full object-cover"
-                      />
-                    </div>
-                  ) : (
-                    <div className="mb-2.5 flex h-28 items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-xs font-medium text-slate-400">
-                      No photo selected yet
-                    </div>
-                  )}
-                  <div className="flex flex-col gap-2">
+            {/* Add / Edit Gallery Form Panel */}
+            {showGalleryForm && (
+              <Card id="cms-gallery-form-card" className="border-emerald-200 bg-white p-6 sm:p-8 shadow-md">
+                <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <Badge variant={editingGalleryId ? 'secondary' : 'emerald'} className="mb-2">
+                      {editingGalleryId ? 'Editing Existing Gallery Record' : 'Live Filter & Lightbox Sync'}
+                    </Badge>
+                    <h3
+                      id="cms-add-gallery-title"
+                      className="font-serif text-2xl font-bold text-[#082117]"
+                    >
+                      {editingGalleryId ? `Edit Photo: ${newGallery.title || editingGalleryId}` : 'Add New Gallery Photo'}
+                    </h3>
+                  </div>
+                  <Button type="button" variant="outline" size="sm" onClick={resetGalleryForm}>
+                    <X className="size-3.5" />
+                    <span>Cancel</span>
+                  </Button>
+                </div>
+
+                <form
+                  aria-labelledby="cms-add-gallery-title"
+                  onSubmit={handleSaveGalleryItem}
+                  className="grid grid-cols-1 gap-6 lg:grid-cols-12"
+                >
+                  {/* Left: Photo Preview & Picker */}
+                  <div className="space-y-3 lg:col-span-5">
+                    <label htmlFor="gal-img" className="block text-xs font-bold text-slate-800">
+                      Photograph <span aria-hidden="true">*</span>
+                    </label>
+                    {newGallery.img ? (
+                      <div className="h-48 overflow-hidden rounded-2xl border border-slate-200 bg-[#082117]">
+                        <img
+                          src={newGallery.img}
+                          alt="Gallery photo preview"
+                          className="block h-full w-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <div className="flex h-36 items-center justify-center rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-xs font-medium text-slate-400">
+                        No photo selected yet
+                      </div>
+                    )}
                     <Button
                       type="button"
                       variant="default"
@@ -1856,172 +2214,272 @@ function CmsDashboardInner({
                       spellCheck={false}
                       value={newGallery.img}
                       onChange={(e) => setNewGallery((prev) => ({ ...prev, img: e.target.value }))}
-                      placeholder="/uploads/... or paste image URL"
+                      placeholder="/uploads/... or Cloudinary URL"
                       className="h-9 text-xs"
                     />
                   </div>
-                </div>
 
-                <div>
-                  <label htmlFor="gal-title" className="mb-1 block text-xs font-bold text-slate-800">
-                    Photo Title <span aria-hidden="true">*</span>
-                  </label>
-                  <Input
-                    id="gal-title"
-                    name="title"
-                    required
-                    value={newGallery.title}
-                    onChange={(e) => setNewGallery((prev) => ({ ...prev, title: e.target.value }))}
-                    placeholder="e.g. ISO Class 7 Cleanroom Airlock"
-                  />
-                </div>
-
-                <fieldset className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
-                  <legend className="px-1.5 text-xs font-bold text-slate-800">
-                    Filter Category <span aria-hidden="true">*</span>
-                  </legend>
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    {GALLERY_CATEGORY_OPTIONS.map((opt) => (
-                      <div
-                        key={opt.id}
-                        className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
-                      >
-                        <input
-                          type="radio"
-                          id={`gal-cat-${opt.id}`}
-                          name="gallery_cat"
-                          value={opt.id}
-                          checked={newGallery.cat === opt.id}
-                          onChange={() =>
-                            setNewGallery((prev) => ({
-                              ...prev,
-                              cat: opt.id,
-                              tag: opt.label,
-                            }))
-                          }
-                          className="size-4 accent-[#0d5c3a] cursor-pointer"
-                        />
-                        <label
-                          htmlFor={`gal-cat-${opt.id}`}
-                          className="text-xs font-semibold text-slate-800 cursor-pointer"
-                        >
-                          {opt.label}
+                  {/* Right: Details */}
+                  <div className="space-y-4 lg:col-span-7">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="gal-title" className="mb-1 block text-xs font-bold text-slate-800">
+                          Photo Title <span aria-hidden="true">*</span>
                         </label>
-                      </div>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <div>
-                  <label htmlFor="gal-tag" className="mb-1 block text-xs font-bold text-slate-800">
-                    Card Overlay Badge Text
-                  </label>
-                  <Input
-                    id="gal-tag"
-                    name="tag"
-                    value={newGallery.tag}
-                    onChange={(e) => setNewGallery((prev) => ({ ...prev, tag: e.target.value }))}
-                    placeholder="Civil & RCC"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="gal-desc" className="mb-1 block text-xs font-bold text-slate-800">
-                    Caption / Site Scope Description
-                  </label>
-                  <Textarea
-                    id="gal-desc"
-                    name="desc"
-                    rows={3}
-                    value={newGallery.desc}
-                    onChange={(e) => setNewGallery((prev) => ({ ...prev, desc: e.target.value }))}
-                    placeholder="Describe engineering details, location, or materials..."
-                  />
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="emerald"
-                  size="lg"
-                  disabled={saving}
-                  className="w-full"
-                >
-                  <PlusCircle className="size-4" />
-                  <span>{saving ? 'Adding Photo...' : 'Add Photo to Live Gallery'}</span>
-                </Button>
-              </form>
-            </Card>
-
-            {/* Right: Live Gallery Archive Grid */}
-            <Card className="p-6 sm:p-8 lg:col-span-7">
-              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                <div>
-                  <h3 className="font-serif text-2xl font-bold text-[#082117]">
-                    Published Gallery Photos ({galleryItems.length})
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    All photos below appear immediately on <code>/gallery</code> with category filtering and lightbox zoom.
-                  </p>
-                </div>
-                <Link
-                  href="/gallery"
-                  target="_blank"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-[#0d5c3a] no-underline hover:bg-emerald-50"
-                >
-                  <span>View /gallery</span>
-                  <ExternalLink className="size-3" />
-                </Link>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {galleryItems.map((gItem) => (
-                  <div
-                    key={gItem.id}
-                    className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/70"
-                  >
-                    <div>
-                      <div className="relative h-36 bg-[#082117]">
-                        <img
-                          src={gItem.img}
-                          alt={gItem.title}
-                          className="block h-full w-full object-cover"
+                        <Input
+                          id="gal-title"
+                          name="title"
+                          required
+                          value={newGallery.title}
+                          onChange={(e) => setNewGallery((prev) => ({ ...prev, title: e.target.value }))}
+                          placeholder="e.g. ISO Class 7 Cleanroom Airlock"
                         />
-                        <span className="absolute top-2.5 left-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300 backdrop-blur-md">
-                          {gItem.tag}
-                        </span>
                       </div>
-                      <div className="p-3.5">
-                        <div className="font-serif text-base font-bold text-[#082117]">
-                          {gItem.title}
-                        </div>
-                        {gItem.desc && (
-                          <p className="mt-1 line-clamp-2 text-xs text-slate-600 m-0">{gItem.desc}</p>
-                        )}
+
+                      <div>
+                        <label htmlFor="gal-tag" className="mb-1 block text-xs font-bold text-slate-800">
+                          Card Overlay Badge Text
+                        </label>
+                        <Input
+                          id="gal-tag"
+                          name="tag"
+                          value={newGallery.tag}
+                          onChange={(e) => setNewGallery((prev) => ({ ...prev, tag: e.target.value }))}
+                          placeholder="Civil & RCC"
+                        />
                       </div>
                     </div>
-                    <div className="flex items-center justify-between border-t border-slate-200/80 px-3.5 py-2.5 bg-white">
-                      <span className="font-mono text-[10px] uppercase text-slate-400">
-                        Filter: {gItem.cat}
-                      </span>
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => handleDeleteGalleryItem(gItem.id)}
-                        disabled={saving}
-                        className="h-7 px-2.5 text-[11px]"
-                      >
-                        <Trash2 className="size-3" />
-                        <span>Remove</span>
+
+                    <fieldset className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <legend className="px-1.5 text-xs font-bold text-slate-800">
+                        Filter Category <span aria-hidden="true">*</span>
+                      </legend>
+                      <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-4">
+                        {GALLERY_CATEGORY_OPTIONS.map((opt) => (
+                          <div
+                            key={opt.id}
+                            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2"
+                          >
+                            <input
+                              type="radio"
+                              id={`gal-cat-${opt.id}`}
+                              name="gallery_cat"
+                              value={opt.id}
+                              checked={newGallery.cat === opt.id}
+                              onChange={() =>
+                                setNewGallery((prev) => ({
+                                  ...prev,
+                                  cat: opt.id,
+                                  tag: prev.tag && editingGalleryId ? prev.tag : opt.label,
+                                }))
+                              }
+                              className="size-4 accent-[#0d5c3a] cursor-pointer"
+                            />
+                            <label
+                              htmlFor={`gal-cat-${opt.id}`}
+                              className="text-xs font-semibold text-slate-800 cursor-pointer"
+                            >
+                              {opt.label}
+                            </label>
+                          </div>
+                        ))}
+                      </div>
+                    </fieldset>
+
+                    <div>
+                      <label htmlFor="gal-desc" className="mb-1 block text-xs font-bold text-slate-800">
+                        Caption / Site Scope Description
+                      </label>
+                      <Textarea
+                        id="gal-desc"
+                        name="desc"
+                        rows={3}
+                        value={newGallery.desc}
+                        onChange={(e) => setNewGallery((prev) => ({ ...prev, desc: e.target.value }))}
+                        placeholder="Describe engineering details, location, or materials..."
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
+                      <Button type="button" variant="outline" onClick={resetGalleryForm}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" variant="emerald" disabled={saving}>
+                        {editingGalleryId ? <Save className="size-4" /> : <PlusCircle className="size-4" />}
+                        <span>
+                          {saving
+                            ? editingGalleryId
+                              ? 'Updating Photo...'
+                              : 'Adding Photo...'
+                            : editingGalleryId
+                              ? 'Save Gallery Changes'
+                              : 'Add Photo to Live Gallery'}
+                        </span>
                       </Button>
                     </div>
                   </div>
-                ))}
+                </form>
+              </Card>
+            )}
+
+            {/* Gallery Data Table */}
+            <Card className="p-5 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGalleryCategoryFilter('all')}
+                    className={cn(
+                      'rounded-full px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer',
+                      galleryCategoryFilter === 'all'
+                        ? 'bg-[#082117] text-white'
+                        : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    )}
+                  >
+                    All ({galleryItems.length})
+                  </button>
+                  {GALLERY_CATEGORY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setGalleryCategoryFilter(opt.id)}
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer',
+                        galleryCategoryFilter === opt.id
+                          ? 'bg-[#0d5c3a] text-white'
+                          : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="relative w-full max-w-xs">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+                  <Input
+                    type="search"
+                    value={gallerySearch}
+                    onChange={(e) => setGallerySearch(e.target.value)}
+                    placeholder="Search gallery photos..."
+                    className="h-9 pl-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div
+                tabIndex={0}
+                role="region"
+                aria-labelledby="cms-gallery-table-caption"
+                className="cms-table-wrapper sec-light-scroll"
+              >
+                <table
+                  className="cms-responsive-table"
+                  style={{
+                    '--col-2': '"Category & Badge"',
+                    '--col-3': '"Description"',
+                    '--col-4': '"Actions"',
+                  }}
+                >
+                  <caption id="cms-gallery-table-caption">
+                    Published Site Gallery Photographs
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Photo &amp; Title</th>
+                      <th scope="col">Category &amp; Badge</th>
+                      <th scope="col">Description</th>
+                      <th scope="col" className="text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredGallery.length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="py-10 text-center text-sm text-slate-500">
+                          No gallery photos found. Click &ldquo;Add Gallery Photo&rdquo; to publish one.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredGallery.map((gItem) => (
+                        <tr
+                          key={gItem.id}
+                          className={editingGalleryId === gItem.id ? 'bg-emerald-50/50' : ''}
+                        >
+                          <th scope="row" className="min-w-[240px]">
+                            <div className="flex items-center gap-3">
+                              <div className="h-14 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-[#082117]">
+                                <img
+                                  src={gItem.img}
+                                  alt={gItem.title}
+                                  className="h-full w-full object-cover"
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-serif text-sm font-bold text-[#082117]">
+                                  {gItem.title}
+                                </div>
+                                <div className="mt-0.5 truncate max-w-[220px] font-mono text-[10px] text-slate-400">
+                                  {gItem.img}
+                                </div>
+                              </div>
+                            </div>
+                          </th>
+
+                          <td className="whitespace-nowrap">
+                            <div className="flex flex-col items-start gap-1">
+                              <Badge variant="emerald" className="text-[10px]">
+                                {gItem.tag}
+                              </Badge>
+                              <span className="font-mono text-[10px] uppercase text-slate-500">
+                                Filter: {gItem.cat}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="max-w-md">
+                            <p className="line-clamp-2 text-xs text-slate-600 m-0">
+                              {gItem.desc || <span className="italic text-slate-400">No caption</span>}
+                            </p>
+                          </td>
+
+                          <td className="whitespace-nowrap">
+                            <div className="flex items-center justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => startEditGalleryItem(gItem)}
+                                disabled={saving}
+                                className="h-8 px-2.5 text-xs"
+                              >
+                                <Pencil className="size-3.5 text-[#0d5c3a]" />
+                                <span>Edit</span>
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => handleDeleteGalleryItem(gItem.id, gItem.title)}
+                                disabled={saving}
+                                className="h-8 px-2.5 text-xs"
+                              >
+                                <Trash2 className="size-3.5" />
+                                <span>Delete</span>
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </Card>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB: PROJECTS MANAGER (ADD & REMOVE PORTFOLIO PROJECTS) */}
       {activeTab === 'projects' && (

@@ -8,6 +8,8 @@ const CORE_SERVICES = [
     badge: 'Civil & Structural',
     route: '/services/civil-construction',
     isCore: true,
+    defaultImg: '/uploads/2026/06/afg.jpeg',
+    defaultColor: '#0d5c3a',
   },
   {
     slug: 'total-hvac-solution',
@@ -15,6 +17,8 @@ const CORE_SERVICES = [
     badge: 'HVAC & Cleanrooms',
     route: '/services/total-hvac-solution',
     isCore: true,
+    defaultImg: '/uploads/2026/06/vadim-babenko-IUuVB1nLsQU-unsplash.jpg',
+    defaultColor: '#1e40af',
   },
   {
     slug: 'sandwich-panel-installation',
@@ -22,6 +26,8 @@ const CORE_SERVICES = [
     badge: 'Thermal Cold Chain',
     route: '/services/sandwich-panel-installation',
     isCore: true,
+    defaultImg: '/uploads/2026/06/WhatsApp-Image-2026-05-11-at-3.26.50-PM.jpeg',
+    defaultColor: '#0d5c3a',
   },
   {
     slug: 'thai-aluminum-glass-works',
@@ -29,8 +35,40 @@ const CORE_SERVICES = [
     badge: 'Architectural Facades',
     route: '/services/thai-aluminum-glass-works',
     isCore: true,
+    defaultImg: '/uploads/2026/06/adfgh.jpeg',
+    defaultColor: '#1e40af',
   },
 ];
+
+function extractImgUrl(val, fallback) {
+  if (!val) return fallback;
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object' && val.url) return val.url;
+  return fallback;
+}
+
+function hydrateCoreServicesFromPage(servicesPage) {
+  const s1 = servicesPage?.sections?.[1]?.settings || {};
+  return CORE_SERVICES.map((core, idx) => {
+    const titleKey = `text_${idx * 2 + 1}`;
+    const descKey = `text_${idx * 2 + 2}`;
+    const imgKey = `img_${idx + 1}`;
+    const bgKey = `btn_${idx * 2 + 1}_bg`;
+    const waKey = `btn_${idx * 2 + 2}_url`;
+    const badgeKey = `badge_${idx + 1}`;
+    return {
+      slug: core.slug,
+      title: s1[titleKey] || core.title,
+      badge: s1[badgeKey] || core.badge,
+      desc: s1[descKey] || '',
+      img: extractImgUrl(s1[imgKey], core.defaultImg),
+      accentColor: s1[bgKey] || core.defaultColor,
+      waUrl: s1[waKey] || 'https://wa.me/+8801406080220',
+      route: core.route,
+      isCore: true,
+    };
+  });
+}
 
 function slugifyService(str) {
   return String(str || '')
@@ -43,13 +81,14 @@ function slugifyService(str) {
 const ServiceService = {
   slugifyService,
 
-  /** Returns core and custom engineering services from Neon PostgreSQL. */
+  /** Returns core (hydrated from DB) and custom engineering services from Neon PostgreSQL. */
   async getAllServices() {
-    const custom = await prisma.customService.findMany({
-      orderBy: { createdAt: 'asc' },
-    });
+    const [servicesPage, custom] = await Promise.all([
+      prisma.cmsPage.findUnique({ where: { slug: 'services' } }),
+      prisma.customService.findMany({ orderBy: { createdAt: 'asc' } }),
+    ]);
     return {
-      coreServices: CORE_SERVICES,
+      coreServices: hydrateCoreServicesFromPage(servicesPage),
       customServices: custom,
     };
   },
@@ -321,6 +360,199 @@ const ServiceService = {
       service: newService,
       customServices: allCustom,
       page: createdPage,
+    };
+  },
+
+  /** Updates either a Core Division or a Custom Service in Neon PostgreSQL and syncs navbar/footer/pages. */
+  async updateService(slug, body) {
+    const { title, badge, desc, img, accentColor, waUrl } = body || {};
+    const coreIdx = CORE_SERVICES.findIndex((c) => c.slug === slug);
+
+    if (coreIdx !== -1) {
+      const coreDef = CORE_SERVICES[coreIdx];
+      const servicesPage = await prisma.cmsPage.findUnique({ where: { slug: 'services' } });
+      const hydrated = hydrateCoreServicesFromPage(servicesPage)[coreIdx];
+
+      const nextTitle = title !== undefined ? String(title).trim() : hydrated.title;
+      if (!nextTitle) throw new AppError(400, 'Service title is required');
+      const nextBadge = badge !== undefined ? String(badge).trim() || coreDef.badge : hydrated.badge;
+      const nextDesc = desc !== undefined ? String(desc).trim() : hydrated.desc;
+      const nextImg = img !== undefined ? String(img).trim() || coreDef.defaultImg : hydrated.img;
+      const nextColor =
+        accentColor && /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : hydrated.accentColor;
+      const nextWa = waUrl !== undefined ? String(waUrl).trim() || hydrated.waUrl : hydrated.waUrl;
+
+      if (servicesPage) {
+        const sections = Array.isArray(servicesPage.sections) ? [...servicesPage.sections] : [];
+        if (sections[1]) {
+          const titleKey = `text_${coreIdx * 2 + 1}`;
+          const descKey = `text_${coreIdx * 2 + 2}`;
+          const imgKey = `img_${coreIdx + 1}`;
+          const bgKey = `btn_${coreIdx * 2 + 1}_bg`;
+          const waKey = `btn_${coreIdx * 2 + 2}_url`;
+          const badgeKey = `badge_${coreIdx + 1}`;
+          sections[1] = {
+            ...sections[1],
+            settings: {
+              ...(sections[1].settings || {}),
+              [titleKey]: nextTitle,
+              [descKey]: nextDesc,
+              [imgKey]: { url: nextImg, id: '' },
+              [bgKey]: nextColor,
+              [waKey]: nextWa,
+              [badgeKey]: nextBadge,
+            },
+          };
+          await prisma.cmsPage.update({ where: { slug: 'services' }, data: { sections } });
+        }
+      }
+
+      const detailPage = await prisma.cmsPage.findUnique({ where: { slug } });
+      if (detailPage) {
+        const dSections = Array.isArray(detailPage.sections) ? [...detailPage.sections] : [];
+        if (dSections[0]) {
+          dSections[0] = {
+            ...dSections[0],
+            settings: {
+              ...(dSections[0].settings || {}),
+              text_1: nextTitle,
+              ...(nextDesc ? { text_2: nextDesc } : {}),
+              img_1: { url: nextImg, id: '' },
+              btn_3_bg: nextColor,
+              btn_3_url: nextWa,
+            },
+          };
+        }
+        await prisma.cmsPage.update({
+          where: { slug },
+          data: { title: nextTitle, sections: dSections },
+        });
+      }
+
+      const siteConfig = await prisma.siteConfig.findUnique({ where: { id: 'global' } });
+      if (siteConfig) {
+        const navbar = siteConfig.navbar && typeof siteConfig.navbar === 'object' ? { ...siteConfig.navbar } : {};
+        if (Array.isArray(navbar.links)) {
+          navbar.links = navbar.links.map((navItem) => {
+            if (navItem.href === '/services' || navItem.label === 'Services') {
+              return {
+                ...navItem,
+                children: (navItem.children || []).map((ch) =>
+                  ch.href === coreDef.route ? { ...ch, label: nextTitle, subtitle: nextBadge } : ch
+                ),
+              };
+            }
+            return navItem;
+          });
+          await prisma.siteConfig.update({ where: { id: 'global' }, data: { navbar } });
+        }
+      }
+
+      const all = await this.getAllServices();
+      return {
+        service: all.coreServices[coreIdx],
+        ...all,
+      };
+    }
+
+    const existing = await prisma.customService.findUnique({ where: { slug } });
+    if (!existing) {
+      throw new AppError(404, `Service '${slug}' not found`);
+    }
+
+    const nextTitle = title !== undefined ? String(title).trim() : existing.title;
+    if (!nextTitle) throw new AppError(400, 'Service title is required');
+    const nextBadge = badge !== undefined ? String(badge).trim() || 'Specialized Division' : existing.badge;
+    const nextDesc = desc !== undefined ? String(desc).trim() : existing.desc;
+    const nextImg = img !== undefined ? String(img).trim() || existing.img : existing.img;
+    const nextColor =
+      accentColor && /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : existing.accentColor;
+    const nextWa = waUrl !== undefined ? String(waUrl).trim() || existing.waUrl : existing.waUrl;
+
+    const updated = await prisma.customService.update({
+      where: { slug },
+      data: {
+        title: nextTitle,
+        badge: nextBadge,
+        desc: nextDesc,
+        img: nextImg,
+        accentColor: nextColor,
+        waUrl: nextWa,
+      },
+    });
+
+    const allCustom = await prisma.customService.findMany({ orderBy: { createdAt: 'asc' } });
+
+    const servicesPage = await prisma.cmsPage.findUnique({ where: { slug: 'services' } });
+    if (servicesPage) {
+      const sections = Array.isArray(servicesPage.sections) ? [...servicesPage.sections] : [];
+      if (sections[1]) {
+        sections[1] = {
+          ...sections[1],
+          settings: {
+            ...(sections[1].settings || {}),
+            extra_services: allCustom,
+          },
+        };
+        await prisma.cmsPage.update({ where: { slug: 'services' }, data: { sections } });
+      }
+    }
+
+    const detailPage = await prisma.cmsPage.findUnique({ where: { slug } });
+    if (detailPage) {
+      const dSections = Array.isArray(detailPage.sections) ? [...detailPage.sections] : [];
+      if (dSections[0]) {
+        dSections[0] = {
+          ...dSections[0],
+          settings: {
+            ...(dSections[0].settings || {}),
+            text_1: nextTitle,
+            text_2: nextDesc,
+            img_1: { url: nextImg, id: '' },
+            btn_3_text: `WhatsApp ${nextBadge} Inquiry →`,
+            btn_3_url: nextWa,
+            btn_3_bg: nextColor,
+          },
+        };
+      }
+      await prisma.cmsPage.update({
+        where: { slug },
+        data: { title: nextTitle, sections: dSections },
+      });
+    }
+
+    const siteConfig = await prisma.siteConfig.findUnique({ where: { id: 'global' } });
+    if (siteConfig) {
+      const navbar = siteConfig.navbar && typeof siteConfig.navbar === 'object' ? { ...siteConfig.navbar } : {};
+      const footer = siteConfig.footer && typeof siteConfig.footer === 'object' ? { ...siteConfig.footer } : {};
+      const route = `/services/${slug}`;
+
+      if (Array.isArray(navbar.links)) {
+        navbar.links = navbar.links.map((navItem) => {
+          if (navItem.href === '/services' || navItem.label === 'Services') {
+            return {
+              ...navItem,
+              children: (navItem.children || []).map((ch) =>
+                ch.href === route ? { ...ch, label: nextTitle, subtitle: nextBadge } : ch
+              ),
+            };
+          }
+          return navItem;
+        });
+      }
+      if (Array.isArray(footer.extraServices)) {
+        footer.extraServices = footer.extraServices.map((s) =>
+          s.href === route ? { ...s, label: nextTitle } : s
+        );
+      }
+
+      await prisma.siteConfig.update({ where: { id: 'global' }, data: { navbar, footer } });
+    }
+
+    const all = await this.getAllServices();
+    return {
+      service: updated,
+      ...all,
     };
   },
 

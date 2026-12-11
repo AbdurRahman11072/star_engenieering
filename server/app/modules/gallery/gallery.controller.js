@@ -12,11 +12,16 @@ const createGalleryItem = asyncHandler(async (req, res) => {
   sendResponse(res, { statusCode: 201, message: 'Gallery photo added', data });
 });
 
+const updateGalleryItem = asyncHandler(async (req, res) => {
+  const data = await GalleryService.updateGalleryItem(req.params.id, req.body);
+  sendResponse(res, { message: 'Gallery photo updated', data });
+});
+
 const deleteGalleryItem = asyncHandler(async (req, res) => {
   const data = await GalleryService.deleteGalleryItem(req.params.id);
   sendResponse(res, { message: 'Gallery photo removed', data });
 });
 
-const GalleryController = { getGallery, createGalleryItem, deleteGalleryItem };
+const GalleryController = { getGallery, createGalleryItem, updateGalleryItem, deleteGalleryItem };
 
 module.exports = { GalleryController };

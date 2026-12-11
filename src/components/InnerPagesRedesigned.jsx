@@ -391,7 +391,7 @@ export function ServicesRedesigned({ page }) {
   const pillars = [
     {
       num: '01',
-      badge: 'Civil & Structural',
+      badge: s1.badge_1 || 'Civil & Structural',
       title: s1.text_1 || 'Civil & Structural Construction',
       desc: s1.text_2,
       img: getImg(s1, 'img_1', '/uploads/2026/06/afg.jpeg'),
@@ -404,7 +404,7 @@ export function ServicesRedesigned({ page }) {
     },
     {
       num: '02',
-      badge: 'HVAC & Cleanrooms',
+      badge: s1.badge_2 || 'HVAC & Cleanrooms',
       title: s1.text_3 || 'Total HVAC & Sterile Cleanrooms',
       desc: s1.text_4,
       img: getImg(s1, 'img_2', '/uploads/2026/06/vadim-babenko-IUuVB1nLsQU-unsplash.jpg'),
@@ -417,7 +417,7 @@ export function ServicesRedesigned({ page }) {
     },
     {
       num: '03',
-      badge: 'Thermal Cold Chain',
+      badge: s1.badge_3 || 'Thermal Cold Chain',
       title: s1.text_5 || 'Sandwich Panels & Cold Storages',
       desc: s1.text_6,
       img: getImg(s1, 'img_3', '/uploads/2026/06/WhatsApp-Image-2026-05-11-at-3.26.50-PM.jpeg'),
@@ -430,7 +430,7 @@ export function ServicesRedesigned({ page }) {
     },
     {
       num: '04',
-      badge: 'Architectural Facades',
+      badge: s1.badge_4 || 'Architectural Facades',
       title: s1.text_7 || 'Thai Aluminium & Glass Works',
       desc: s1.text_8,
       img: getImg(s1, 'img_4', '/uploads/2026/06/adfgh.jpeg'),

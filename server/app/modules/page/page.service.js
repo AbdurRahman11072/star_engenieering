@@ -91,6 +91,19 @@ const PageService = {
       };
     }
 
+    if (slug === 'services' && sections[1]) {
+      const customServices = await prisma.customService.findMany({
+        orderBy: { createdAt: 'asc' },
+      });
+      sections[1] = {
+        ...sections[1],
+        settings: {
+          ...(sections[1].settings || {}),
+          extra_services: customServices,
+        },
+      };
+    }
+
     const formatted = {
       id: page.id,
       slug: page.slug,

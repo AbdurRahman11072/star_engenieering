@@ -85,6 +85,15 @@ export async function createServiceAction(servicePayload) {
   });
 }
 
+export async function updateServiceAction(slug, servicePayload) {
+  return mutateWithAuth(`/services/${encodeURIComponent(slug)}`, {
+    method: 'PUT',
+    body: servicePayload,
+    tags: ['Services', 'Pages', 'Page:services', `Page:${slug}`, 'SiteConfig'],
+    paths: ['/services', `/services/${slug}`, '/'],
+  });
+}
+
 export async function deleteServiceAction(slug) {
   return mutateWithAuth(`/services/${encodeURIComponent(slug)}`, {
     method: 'DELETE',
@@ -96,6 +105,15 @@ export async function deleteServiceAction(slug) {
 export async function createGalleryItemAction(galleryPayload) {
   return mutateWithAuth('/gallery', {
     method: 'POST',
+    body: galleryPayload,
+    tags: ['Gallery', 'Pages', 'Page:gallery'],
+    paths: ['/gallery'],
+  });
+}
+
+export async function updateGalleryItemAction(id, galleryPayload) {
+  return mutateWithAuth(`/gallery/${encodeURIComponent(id)}`, {
+    method: 'PUT',
     body: galleryPayload,
     tags: ['Gallery', 'Pages', 'Page:gallery'],
     paths: ['/gallery'],

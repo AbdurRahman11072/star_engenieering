@@ -17,6 +17,14 @@ const ServiceController = {
     });
   }),
 
+  update: asyncHandler(async (req, res) => {
+    const data = await ServiceService.updateService(req.params.slug, req.body);
+    sendResponse(res, {
+      message: `Service "${data.service.title}" updated`,
+      data,
+    });
+  }),
+
   remove: asyncHandler(async (req, res) => {
     const data = await ServiceService.deleteService(req.params.slug);
     sendResponse(res, { message: 'Service removed', data });
